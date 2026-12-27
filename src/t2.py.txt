@@ -1,0 +1,70 @@
+"""아쟁 계이름 앱 2단계 화면 시험(음 고르기와 음계 따라 하기): python3 t2.py [너비] [높이]
+기다리는 시간을 줄이려고 3D 그리기를 잠시 멈추고 시간을 여섯 배로 흘린다. 손과 활의 계산, 소리, 차례는 그대로 돈다"""
+import sys,json; sys.path[:0]=['/home/claude/ajaeng/stage6']; W=int(sys.argv[1]) if len(sys.argv)>1 else 390; HH=int(sys.argv[2]) if len(sys.argv)>2 else 844; sys.argv=sys.argv[:1]; from t6 import *
+A=R+'app2/'; N=json.load(open(A+'notes.json'))['notes']; by={n['id']:n for n in N}; want={(n['oct'],n['digit'],n['sharp']):n for n in N}
+SC={'open':'G2 C3 D3 G3 C4 D4 G4 C5','c4':'C4 D4 E4 F4 G4 A4 B4 C5','five':'C4 D4 E4 G4 A4 C5','c3':'C3 D3 E3 F3 G3 A3 B3 C4','g2':'G2 A2 B2 C3 D3 E3 F3 G3','s8':'C5 D5 E5 F5 G5'}; bad=[]
+def ok(name,c,*info):
+    if not c: bad.append((name,*info)); print('  틀림:',name,*info)
+with sync_playwright() as p:
+    b=chrome(p); g=b.new_page(viewport=dict(width=W,height=HH),has_touch=W<900,is_mobile=W<900); E=listen(g); port=serve(A+'site'); g.goto(f'http://127.0.0.1:{port}/index.html'); g.wait_for_function('window.__a',timeout=180000); g.wait_for_timeout(500)
+    g.evaluate("()=>{ __a.keep=__a.renderer.render.bind(__a.renderer); __a.renderer.render=()=>{__a.n=(__a.n||0)+1}; __a.state.rate=6 }"); J=g.evaluate; text=lambda q:J("(q)=>document.querySelector(q).textContent",q); tap=lambda q:J("(q)=>document.querySelector(q).click()",q); F=lambda:J("({phase:__a.F.phase,i:__a.F.i,id:__a.F.note?.id,say:document.querySelector('#say').textContent,name:document.querySelector('#n-name').textContent,hand:__a.player.name,quiet:__a.state.quiet})"); until=lambda c,t=30000:g.wait_for_function(c,timeout=t); note=lambda i:tap(f"#board [data-note='{i}']")
+    J("()=>{__a.tall=[];new ResizeObserver(()=>{const e=document.querySelector('#say'),a=document.querySelector('#app').dataset;if(a.tab==='lesson'&&a.phase)__a.tall.push([Math.round(e.offsetHeight),document.querySelector('#stage').clientHeight,e.textContent])}).observe(document.querySelector('#say'))}"); ok('옆으로 넘침',J('document.documentElement.scrollWidth-innerWidth')<=0)
+    # 1. 음 고르기: 음역 4 × 반음 2 × 숫자 7, 단축키 21
+    st=lambda:J("({id:__a.state.note.id,say:document.querySelector('#say').textContent,got:document.querySelector('#got').textContent})"); n1=0
+    for o in (2,3,4,5):
+        for sh in (False,True):
+            J("([o,sh])=>{document.querySelector(`#ranges [data-oct='${o}']`).click(); if(__a.state.sharp!==sh)document.querySelector('#sharp').click()}",[o,sh])
+            for d in range(1,8): was=st()['id']; tap(f"#digits [data-d='{d}']"); s=st(); w=want.get((o,d,sh)); c=(s['id']==w['id']) if (w and w['state']!='out') else (s['id']==was and any(x in s['say'] for x in ('없는','같은 음','가장 낮은'))); n1+=c; ok('단추',c,o,d,sh,s)
+    K=[('Control+Digit3','E4'),('Shift+Digit2','D5'),('Alt+Digit1','C#5'),('Control+Digit1','C4'),('Alt+Digit1','C#4'),('Shift+Alt+Digit4','F#5'),('Control+Alt+Digit6','A#4'),('Digit5','G#4'),('Shift+Digit5','G5'),('Shift+Digit6',None),('Shift+Alt+Digit5',None),('Alt+Digit3',None),('Control+Numpad7','B4'),('Minus',None),('Digit1','C3'),('Minus',None),('Digit6','A2'),('Digit2',None),('Equal',None),('Equal',None),('Alt+Digit2','D#4')]; J("document.querySelector('#gl').focus()")
+    for k,w in K: g.keyboard.press(k); ok('단축키',not w or st()['id']==w,k,st())
+    for k in ('농현','추성','퇴성'): J("(k)=>[...document.querySelectorAll('#kinds button')].find(b=>b.dataset.kind===k).click()",k); g.wait_for_timeout(120); ok('시김새',J('__a.player.state.ornament')==k or J('__a.player.list?.L[0].ornament')==k,k)
+    g.keyboard.press('Control+Digit1'); print('음 고르기: 단추 56가지 가운데 맞은 것',n1,'단축키',len(K),'가지'); J("()=>[...document.querySelectorAll('#kinds button')][0].click()")
+    # 2. 여섯 음계를 올라가고 내려온다. 판을 눌러 답한다
+    tap('[data-tab=lesson]'); ok('고르기 화면',text('#n-name')=='음계를 고르세요'); H=lambda:J("['#app','#stage','#pad','#now','#say'].map(q=>Math.round(document.querySelector(q).getBoundingClientRect().height))"); sizes={'고르기':H()}; t0=time.time(); steps=0
+    for s,ids in SC.items():
+        ids=ids.split()
+        for up in (True,False):
+            seq=ids if up else ids[::-1]
+            if up: tap(f'[data-scale={s}]')
+            else: ok('내려오기 단추',text('#a-turn')=='내려오기'); tap('#a-turn')
+            for i,x in enumerate(seq):
+                until(f"__a.F.i==={i}&&__a.F.phase==='ask'"); f=F(); steps+=1; ok('차례',f['id']==x and f['name']==by[x]['name'] and f['hand']==by[x]['name'],s,up,i,f); sizes.setdefault(s,H())
+                h=J("__a.player.state.h*1000"); ok('누른 깊이',abs(h-by[x]['depth'])<0.3,s,x,h,by[x]['depth']); fill=J("(k)=>{const c=[...document.querySelectorAll('.col')].find(e=>+e.dataset.k===k), i=c.querySelector('i').getBoundingClientRect(), b=document.querySelector(`#board [data-note='${__a.F.note.id}']`).getBoundingClientRect(); return i.bottom-(b.top+b.bottom)/2}",by[x]['string']); ok('파란 줄의 끝',s=='open' or abs(fill)<1.6,s,x,fill)
+                note(x); f=F(); ok('맞음',f['phase']=='right' and '맞았습니다' in f['say'],s,x,f)
+            until("__a.F.phase==='end'"); r=F(); ok('끝',r['name']==f'{len(ids)}/{len(ids)}' and J("document.querySelector('#a-miss').hidden") and J("[...document.querySelectorAll('#board .done em')].every(e=>e.textContent==='○')") and text('#n-miss')=='모두 맞았습니다',s,up,r); sizes.setdefault('끝',H())
+        ok('마침 표시',True); tap('#a-list'); ok('마침',J("(s)=>document.querySelector(`[data-scale=${s}]`).classList.contains('fin')",s))
+    print('여섯 음계 오르내리기',steps,'음, %.0f초'%(time.time()-t0),'| 화면마다의 높이(앱, 3D, 판, 이름, 글)',sizes)
+    # 3. 틀렸을 때, 알려 주기, 다시 듣기, 그만하기
+    tap('[data-scale=c4]'); until("__a.F.phase==='show'"); note('G4'); f=F(); ok('들려줄 때 다른 음',f['phase']=='show' and '먼저 들어' in f['say'],f); note('C4'); ok('들려줄 때 바로 맞힘',F()['phase']=='right')
+    until("__a.F.i===1&&__a.F.phase==='ask'"); says=[]
+    for x in ('C4','E4','G4'): note(x); f=F(); says.append(f['say']); ok('틀림',f['phase']=='ask' and J("document.querySelector('#board .hint').dataset.note")=='D4' and J("document.querySelector('#board .bad').dataset.note")==x,x,f)
+    note('D4'); until("__a.F.i===2&&__a.F.phase==='ask'"); note('D4'); says.append(F()['say']); note('F4'); says.append(F()['say']); note('E4'); until("__a.F.i===3&&__a.F.phase==='ask'"); g.wait_for_timeout(5300); f=F(); says.append(f['say']); ok('5초 뒤 알려 주기',J("document.querySelector('#board .hint')?.dataset.note")=='F4',f); tap('#again'); ok('다시 듣기',F()['phase']=='show'); until("__a.F.phase==='ask'"); note('F4')
+    # 먼저 누르기: 울리는 동안 다음 음을 누른다
+    until("__a.F.i===3&&__a.F.phase==='right'"); note('G4'); f=F(); ok('먼저 누름',f['i']==4 and f['phase']=='right' and '들려주기 전에' in f['say'],f); note('A4'); note('A4'); ok('같은 음 두 번',F()['i']==5); note('B4'); note('C5'); until("__a.F.phase==='end'"); r=F(); ok('6/8',r['name']=='6/8' and '레4, 미4' in r['say'],r); print('안내 글:',*says,r['say'],sep='\n   ')
+    ok('추천 단추',J("[document.querySelector('#a-miss').className,document.querySelector('#a-turn').className]")==['go','']); g.screenshot(path=A+f'pic/t{W}_end.png'); note('D4'); g.wait_for_timeout(150); ok('끝난 뒤 음 듣기',J("__a.player.name")=='레4' and F()['phase']=='end')
+    tap('#a-miss'); until("__a.F.phase==='ask'"); ok('틀린 음만',J("__a.F.list.map(n=>n.id).join()")=='D4,E4' and '틀린 음' in text('#p-name') and J("document.querySelectorAll('#board .off').length")==6); note('D4'); until("__a.F.i===1&&__a.F.phase==='ask'"); note('E4'); until("__a.F.phase==='end'"); ok('처음부터',text('#a-turn')=='처음부터'); tap('#a-turn'); ok('처음부터 다시',J("__a.F.list.length")==8 and F()['phase']=='show')
+    g.keyboard.press('Escape'); ok('그만하기',F()['phase']=='pick' and J("__a.player.state.drawing")==False)
+    # 4. 단축키로 답하기
+    tap('[data-scale=c4]'); keys=['Digit1','Control+Digit2','Numpad3','Digit4','Control+Digit5','Digit6','Digit7','Digit1']; J("document.querySelector('#gl').focus()")
+    for i,k in enumerate(keys): until(f"__a.F.i==={i}&&__a.F.phase==='ask'"); g.keyboard.press(k); ok('단축키 답',F()['phase']=='right',i,k,F())
+    until("__a.F.phase==='end'"); ok('단축키 끝',F()['name']=='8/8'); g.keyboard.press('Digit3'); ok('끝난 뒤 숫자 키',F()['phase']=='end'); tap('#a-list'); tap('[data-scale=s8]'); out=[]
+    for i,k in enumerate(['Shift+Digit1','Digit2','Shift+Digit3','Digit4']):
+        until(f"__a.F.i==={i}&&__a.F.phase==='ask'")
+        if i==3:
+            for q in ('Shift+Digit6','Alt+Digit3','Control+Digit4','Shift+Alt+Digit4'): g.keyboard.press(q); out.append(q+' → '+F()['say'])
+        g.keyboard.press(k); ok('높은 음 답',F()['phase']=='right',k,F())
+    print('엉뚱한 단축키:',*out,sep='\n   '); g.keyboard.press('Digit0'); ok('0은 다시 듣기',F()['phase']=='show' and F()['i']==3); tap('[data-tab=free]'); ok('탭을 옮기면 멈춤',F()['phase']=='pick' and J("__a.player.state.drawing")==False and J("document.querySelector('#app').dataset.tab")=='free'); g.wait_for_timeout(900); ok('옮긴 뒤 조용함',F()['phase']=='pick' and J("__a.player.gain")<0.01)
+    # 5. 악기로 켜기: 누르지 않아도 끝까지 간다
+    tap('[data-tab=lesson]'); tap('[data-way=play]'); tap('[data-scale=five]'); until("__a.F.phase==='turn'"); g.wait_for_timeout(250); f=F(); ok('켤 차례',f['quiet'] and J("__a.player.gain")>0.5 and '악기로' in f['say'],f); note('G4'); ok('누르지 않음',F()['i']==0); tap('#again'); ok('멈춤',F()['phase']=='pause' and text('#again')=='이어서 하기'); g.wait_for_timeout(700); ok('멈춘 채',F()['phase']=='pause' and J("__a.player.gain")<0.01); g.keyboard.press('Digit0'); ok('이어서',F()['phase']=='show')
+    seen=[]; t0=time.time()
+    while F()['phase']!='end' and time.time()-t0<60: f=F(); seen+=[f['id']] if f['id'] not in seen else []; g.wait_for_timeout(60)
+    r=F(); ok('악기로 끝',seen==SC['five'].split() and r['name']=='6음',seen,r); print('악기로 켜기:',seen,r['name'],text('#n-sub'),'|',r['say']); tap('#a-turn'); ok('내려오며',F()['id']=='C5'); tap('#quit'); tap('[data-way=touch]')
+    # 6. 아래 표의 단추
+    tap('[data-lesson=c3]'); ok('표에서 시작',F()['id']=='C3'); tap("[data-go='A4']"); ok('표에서 음 고르기',J("[document.querySelector('#app').dataset.tab,__a.state.note.id,__a.F.phase].join()")=='free,A4,pick')
+    ts=J('__a.tall'); h=sorted({t[0] for t in ts}); print('안내 글 칸의 높이',h,'가장 긴 글',max((t for t in ts),key=lambda t:t[0],default=None)); ok('안내 글 칸이 커지지 않음',len(h)<=1 or W>860,h)
+    # 7. 단추 크기와 글자 넘침
+    def fit(k): r=J("[...document.querySelectorAll('.app button')].filter(b=>b.offsetParent).filter(b=>{const r=b.getBoundingClientRect();if(r.width<LIM||r.height<LIM)return true;const q=document.createRange();q.selectNodeContents(b);const t=q.getBoundingClientRect();return t.left<r.left||t.right>r.right||t.top<r.top||t.bottom>r.bottom}).map(b=>b.textContent.slice(0,9)+' '+b.offsetWidth+'x'+b.offsetHeight+' 글 '+b.scrollWidth+'x'+b.scrollHeight)".replace('LIM','40' if W>=360 and HH>=600 else '34')); ok('단추 '+k,not r,r[:4])
+    fit('음 고르기'); tap('[data-tab=lesson]'); fit('음계 고르기')
+    for s in SC: tap(f'[data-scale={s}]'); g.wait_for_timeout(80); fit(s); ok('판 넘침',J("document.documentElement.scrollWidth-innerWidth")<=0,s); tap('#quit')
+    J("()=>{ __a.renderer.render=__a.keep; __a.state.rate=1 }"); g.wait_for_timeout(4000); n0=J('__a.renderer.info.render.frame'); g.wait_for_timeout(2500); print('멈춘 2.5초에 그린 장',J('__a.renderer.info.render.frame')-n0,'페이지 높이',J('document.documentElement.scrollHeight')); g.screenshot(path=A+f'pic/t{W}_full.png',full_page=True)
+    ok('오류',not [e for e in E if '404' not in e and 'ERR_' not in e],E[:4]); print(f'{W}x{HH}: 틀린 것 {len(bad)}개'); b.close()

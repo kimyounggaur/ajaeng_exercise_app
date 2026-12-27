@@ -1,0 +1,11 @@
+"""3D를 열 수 없는 기기에 보여 줄 음별 그림 37장을 앱 화면에서 그대로 찍는다(왼손 화면, 716×600, 투명 바탕): python3 shots2.py"""
+import sys,io,base64,json; sys.path[:0]=['/home/claude/ajaeng/stage6']; sys.argv=sys.argv[:1]; from t6 import *; from PIL import Image
+A=R+'app2/'; N=[n for n in json.load(open(A+'notes.json'))['notes'] if n['state']!='out']
+with sync_playwright() as p:
+    b=chrome(p); g=b.new_page(viewport=dict(width=1000,height=800),device_scale_factor=2); E=listen(g); port=serve(A+'site'); g.goto(f'http://127.0.0.1:{port}/index.html'); g.wait_for_function('window.__a',timeout=180000)
+    g.evaluate("document.querySelector('#stage').style.cssText='flex:none;width:358px;height:300px'"); g.wait_for_timeout(800); tot=0
+    for n in N:
+        u=g.evaluate("""(id)=>{ const a=__a,n=a.N.find(x=>x.id===id); a.player.stop(); a.player.note(n.name,{now:true,bow:false}); a.state.note=n; a.state.view='왼손'; a.light(n.string); a.look(true); a.ctl.update(); a.draw(0,true); return a.renderer.domElement.toDataURL('image/png') }""",n['id'])
+        im=Image.open(io.BytesIO(base64.b64decode(u.split(',')[1]))); assert im.size==(716,600),im.size; f=A+'site/img/n/'+n['id'].replace('#','s')+'.webp'; im.save(f,quality=80,method=5); tot+=os.path.getsize(f)
+    print(len(N),'장',round(tot/1e6,2),'MB','오류',[e for e in E if '404' not in e and 'ERR_' not in e][:3]); b.close()
+W=[Image.open(A+'site/img/n/'+f+'.webp').convert('RGBA') for f in ('G2','Cs4','E4','G5')]; o=Image.new('RGB',(716*4,600),(239,235,229)); [o.paste(w,(i*716,0),w) for i,w in enumerate(W)]; o.resize((1432,300)).save(A+'pic/shots.png')

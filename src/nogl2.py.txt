@@ -1,0 +1,19 @@
+"""3D를 열 수 없는 브라우저, 움직임을 줄인 기기, 모델을 받는 동안에 음계 따라 하기가 되는지 본다: python3 nogl2.py"""
+import sys,time; sys.path[:0]=['/home/claude/ajaeng/stage6']; sys.argv=['x']; from t6 import *
+A=R+'app2/'; C4='C4 D4 E4 F4 G4 A4 B4 C5'.split(); LOG="window.__v=[];const f=AudioParam.prototype.setTargetAtTime;AudioParam.prototype.setTargetAtTime=function(v,t,k){__v.push([Math.round(performance.now()),v]);return f.call(this,v,t,k)}"
+def run(g,E,name,first=0):
+    ph=lambda:g.evaluate("document.querySelector('#app').dataset.phase"); tap=lambda q:g.evaluate("(q)=>document.querySelector(q).click()",q); pics=[]; t0=time.time()
+    for i,x in enumerate(C4):
+        if i<first: continue
+        g.wait_for_function(f"document.querySelector('#app').dataset.phase==='ask'&&document.querySelector('#p-num').textContent==='{i+1} / 8'",timeout=90000); pics.append(g.evaluate("(()=>{const s=document.querySelector('#still');return s?.hidden===false?s.getAttribute('src').slice(6)+(s.naturalWidth?'':'(그림 없음)'):'3D'})()"))
+        if i==2: tap("#board [data-note='F4']"); assert g.evaluate("document.querySelector('#say').textContent").startswith('파4입니다'); g.wait_for_timeout(300); g.screenshot(path=A+f'pic/{name}.png')
+        tap(f"#board [data-note='{x}']"); assert ph()=='right',(i,x,ph())
+    g.wait_for_function("document.querySelector('#app').dataset.phase==='end'",timeout=30000); print(name,pics,g.evaluate("[document.querySelector('#n-name').textContent,document.querySelector('#say').textContent]"),'%.0f초'%(time.time()-t0),'소리를 낸 횟수',g.evaluate("(()=>{let n=0,on=false;for(const [t,v] of __v){if(v>0.3&&v<=1&&!on){n++;on=true}else if(v===0||v<0.02)on=false}return n})()"),'오류',[e for e in E if '404' not in e and 'ERR_' not in e and 'WebGL' not in e][:3])
+with sync_playwright() as p:
+    port=serve(A+'site'); url=f'http://127.0.0.1:{port}/index.html'
+    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--disable-gpu','--disable-3d-apis']); g=b.new_page(viewport=dict(width=390,height=664),device_scale_factor=2); g.add_init_script(LOG); E=listen(g); g.goto(url); g.wait_for_timeout(800); g.click('[data-tab=lesson]'); g.click('[data-scale=c4]'); run(g,E,'3D 없음'); g.click('#a-list'); g.click('[data-way=play]'); g.click('[data-scale=s8]'); g.wait_for_function("document.querySelector('#app').dataset.phase==='turn'",timeout=20000); g.wait_for_timeout(500); n=g.evaluate("__v.filter(([t,v])=>v>0.3&&v<=1&&t>performance.now()-400).length"); g.screenshot(path=A+'pic/3D 없음 악기로.png'); g.wait_for_function("document.querySelector('#app').dataset.phase==='end'",timeout=60000); print('  악기로:',g.evaluate("document.querySelector('#say').textContent"),'켤 차례에 낸 소리',n); b.close()
+    b=chrome(p); g=b.new_page(viewport=dict(width=390,height=664),reduced_motion='reduce'); g.add_init_script(LOG); E=listen(g); g.goto(url); g.wait_for_function('window.__a',timeout=180000); g.click('[data-tab=lesson]'); g.click('[data-scale=c4]'); run(g,E,'움직임 줄임'); print('  손이 있는 음',g.evaluate("[__a.player.name,__a.player.state.drawing,(__a.player.state.h*1000).toFixed(1)]")); b.close()
+    b=chrome(p); g=b.new_page(viewport=dict(width=390,height=664)); g.add_init_script(LOG); E=listen(g); hold=[]
+    g.route('**/data/player.txt',lambda r:hold.append(r)); g.goto(url); g.wait_for_timeout(600); g.click('[data-tab=lesson]'); g.click('[data-scale=c4]')
+    for i in (0,1): g.wait_for_function(f"document.querySelector('#app').dataset.phase==='ask'&&document.querySelector('#p-num').textContent==='{i+1} / 8'",timeout=30000); g.evaluate("(x)=>document.querySelector(`#board [data-note='${x}']`).click()",C4[i])
+    print('받는 동안',g.evaluate("[document.querySelector('#still').hidden,document.querySelector('#pct')?.textContent,document.querySelector('#still').getAttribute('src')]")); hold[0].continue_(); run(g,E,'받은 뒤',2); print('  3D',g.evaluate("[!!window.__a,document.querySelector('#still').hidden,__a.player.name]")); b.close()

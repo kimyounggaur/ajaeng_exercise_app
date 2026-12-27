@@ -1,0 +1,26 @@
+"""아쟁 계이름 앱 구상: 요청하신 24음(도4~시5)과 아쟁의 37음을 맞춰 본다.
+반음 15개의 깊이를 구하고, 앱용 GLB의 추성 동작이 그 깊이를 지나는 순간에 손끝과 줄의 오차, 옆줄·안족·윗판과의 사이를 잰다.
+python3 notes2.py [measure]  →  notes.json"""
+import os,sys,json; H='/home/claude/ajaeng/app2/'; os.chdir('/home/claude/ajaeng/stage2'); sys.path[:0]=['/home/claude/ajaeng/stage6','/home/claude/ajaeng/stage3','/home/claude/ajaeng/stage2','/home/claude/ajaeng/stage1','/home/claude/ajaeng/ref']
+import numpy as np, spec as A
+SOL=dict(C='도',D='레',E='미',F='파',G='솔',A='라',B='시'); PC=dict(C=0,D=2,E=4,F=5,G=7,A=9,B=11); OPEN=[A.midi(A.OPEN[k]) for k in range(1,9)]
+SHARP=[('G',2,1,1),('A',2,1,3),('C',3,2,1),('D',3,3,1),('F',3,3,4),('G',3,4,1),('A',3,4,3),('C',4,5,1),('D',4,6,1),('F',4,6,4),('G',4,7,1),('A',4,7,3),('C',5,8,1),('D',5,8,3),('F',5,8,6)]      # 음, 옥타브, 줄, 올리는 반음: 가장 적게 누르는 줄
+OUT=[('A',5,0,8,9),('B',5,0,8,11),('G',5,1,8,8),('A',5,1,8,10)]                                                                                                                    # 8번 줄을 5도보다 더 눌러야 하는 음
+def rec(L,o,sharp,k,s,state):
+    m=12*(o+1)+PC[L]+sharp; assert OPEN[k-1]+s==m,(L,o,sharp,k,s); d=float(A.depth(k,s)) if s<=7.5 else None
+    return dict(id=f"{L}{'#' if sharp else ''}{o}",name=f"{SOL[L]}{'♯' if sharp else ''}{o}",sol=SOL[L]+('♯' if sharp else ''),oct=o,digit='CDEFGAB'.index(L)+1,sharp=bool(sharp),string=k,semis=s,depth=None if d is None else round(d,1),tilt=round(float(A.bow_tilt(k)[0]),1),midi=m,hz=round(440*2**((m-69)/12),2),state=state,**({} if d is not None else dict(need=round(float(A.depth(k,s)),1))))
+N=[rec(n[0],int(n[1]),0,*A.fingering(n),'have') for n in A.NATURAL]+[rec(L,o,1,k,s,'new') for L,o,k,s in SHARP]+[rec(L,o,sh,k,s,'out') for L,o,sh,k,s in OUT]; N.sort(key=lambda n:n['midi'])
+S=[dict(k=k,open=A.name(A.OPEN[k]),bridge=float(A.BRIDGE_X[k]),press=float(A.BRIDGE_X[k]+A.PRESS_X),r=float(A.R[k]),tilt=round(float(A.bow_tilt(k)[0]),1)) for k in range(1,9)]
+print('줄',[(s['k'],s['open'],s['bridge'],s['press'],s['tilt']) for s in S],'꼬리',A.TAIL_X,'활',A.BOW_X)
+for n in N: print(n['id'],n['name'],n['string'],n['semis'],n['depth'],n['state'])
+# 못 내는 음: 같은 식으로 깊이를 더 구해 본다(표의 한계 7.5반음 밖)
+import motion as Mo
+try: print('8번 줄 깊이: 7반음 %.1f, 7.5반음 %.1f, 8반음 %.1f, 9반음 %.1f, 10반음 %.1f, 11반음 %.1f'%tuple(float(A.depth(8,s)) for s in (7,7.5,8,9,10,11)))
+except Exception as e: print('깊이 계산 실패',repr(e)[:200])
+json.dump(dict(notes=N,strings=S,tail=float(A.TAIL_X),bow=float(A.BOW_X)),open(H+'notes.json','w'),ensure_ascii=False)
+if 'measure' in sys.argv:
+    sys.argv=sys.argv[:1]; import check6 as C; C.init(); R={}; nat={(n['string'],n['semis']):n['name'] for n in N if n['state']=='have'}
+    for n in [x for x in N if x['state']=='new']:
+        k,s=n['string'],n['semis']; clip,t=(nat[(k,s-1)]+' 추성',2.0) if (k,s-1) in nat else (nat[(k,s-2)]+' 추성',2.6); o=C.frame(clip,t,False,0); y=C.g.T[C.g.name[f'Press_{k}']]['t'][1]; base=C.g.j['asset']['extras']['ajaeng']['left']['strings'][k-1]['p'][1]; other=np.delete(o['str'],k-1)
+        R[n['id']]=dict(clip=clip,t=t,depth=round((base-y)*1000,2),want=n['depth'],tip=round(float(np.abs(o['tip'][:,k-1]).max()),2),other=round(float(other.min()),1),peg=round(o['peg'],1),top=round(o['top'],1),cord=round(o['cord'],1),same=round(o['LeftHand_mesh'],2)); print(n['name'],R[n['id']],flush=True)
+    v=R.values(); print('반음 15개: 깊이 차 최대 %.2f, 손끝 오차 최대 %.2f, 옆줄 %.1f, 안족 %.1f, 윗판 %.1f, 끈 %.1f 이상'%(max(abs(x['depth']-x['want']) for x in v),max(x['tip'] for x in v),min(x['other'] for x in v),min(x['peg'] for x in v),min(x['top'] for x in v),min(x['cord'] for x in v))); json.dump(R,open(H+'semis.json','w'),ensure_ascii=False)
