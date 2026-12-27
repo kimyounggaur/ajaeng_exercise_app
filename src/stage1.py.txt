@@ -1,0 +1,15 @@
+"""1단계(2026-12-27): index.html에서 구상 메모 섹션을 빼고, style3.css를 <style> 끝에 덧붙인다. 이미 적용했으면 아무것도 하지 않는다. 실행: python3 src/stage1.py.txt (저장소 루트에서)"""
+import os, re, sys
+here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
+path = os.path.join(root, 'index.html')
+html = open(path, encoding='utf-8').read()
+if '/* 1단계(2026-12-27)' in html:
+    print('이미 적용됨'); sys.exit(0)
+css = open(os.path.join(here, 'style3.css'), encoding='utf-8').read()
+a = html.index('<section class="band line"><div class="in"><h2>음계 여섯 가지'); b = html.index('<footer')
+assert a < b and html.count('<footer') == 1
+html = html[:a] + html[b:]
+html, n = re.subn(r'<p>확인하지 못한 것:.*?</p>\n?', '', html, flags=re.S); assert n == 1, n
+assert html.count('</style>') == 1
+html = html.replace('</style>', css + '</style>')
+open(path, 'w', encoding='utf-8').write(html); print('ok', len(html))

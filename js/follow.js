@@ -14,8 +14,8 @@ export const SCALES = [
 ];
 const SEC = { show: 2, right: 1.4, showPlay: 2.4, turn: 3.2 }, WAIT = 5000;      // 한 음의 길이(초), 답이 없을 때 자리를 알려 주기까지(1/1000초)
 /** 음 이름에 맞는 조사. 이름이 숫자로 끝나므로 숫자를 읽은 소리를 따른다: 3(삼)만 받침이 있다 */
-const and = (n, a, b) => n.name + (n.oct === 3 ? a : b), eun = (n) => and(n, "은", "는"), eul = (n) => and(n, "을", "를"), mm = (n) => Math.round(n.depth);
-const how = (n) => (n.semis ? `${n.string}번 줄을 ${mm(n)}mm 누릅니다` : `${n.string}번 줄을 누르지 않고 켭니다`), spot = (n) => (n.semis ? `${n.string}번 줄을 ${mm(n)}mm 누른 음` : `${n.string}번 줄을 누르지 않은 음`);
+const and = (n, a, b) => n.name + (n.oct === 3 ? a : b), eun = (n) => and(n, "은", "는"), eul = (n) => and(n, "을", "를"), dep = (n) => `${Math.round(n.depth / 5) * 5 / 10}cm쯤`;   // 깊이는 0.5cm 단위로 적는다 (2026-12-27)
+const how = (n) => (n.semis ? `${n.string}번 줄을 ${dep(n)} 누릅니다` : `${n.string}번 줄을 누르지 않고 켭니다`), spot = (n) => (n.semis ? `${n.string}번 줄을 ${dep(n)} 누른 음` : `${n.string}번 줄을 누르지 않은 음`);
 
 export class Follow {
   /** notes: 음 표. play(음, { sec, quiet, soon, done }): 한 음을 켜고 끝나면 done을 부른다. stop(): 멈춘다. change(): 화면을 고친다 */
@@ -68,5 +68,5 @@ export function compare(n, want, name) {
   if (!n || n.state === "out") return `${name}: 이 아쟁에 없는 음입니다. ${eun(want)} ${spot(want)}입니다.`;
   if (n.string !== want.string) return `${eun(n)} ${n.string}번 줄입니다. ${eun(want)} ${want.string}번 줄에서 찾으세요.`;
   if (!want.semis) return `${n.name}입니다. 같은 ${n.string}번 줄을 누르지 않아야 ${want.name}입니다.`;
-  return `${n.name}입니다. 같은 ${n.string}번 줄을 ${want.semis > n.semis ? "더 깊이" : "더 얕게"}, ${mm(want)}mm 눌러야 ${want.name}입니다.`;
+  return `${n.name}입니다. 같은 ${n.string}번 줄을 ${want.semis > n.semis ? "더 깊이" : "더 얕게"}, ${dep(want)} 눌러야 ${want.name}입니다.`;
 }

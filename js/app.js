@@ -8,6 +8,7 @@ import { Voice } from "./voice.js";
 import { Follow, SCALES } from "./follow.js";
 
 const $ = (i) => document.getElementById(i), all = (q) => document.querySelectorAll(q), D = JSON.parse($("data").textContent), N = D.notes, still = matchMedia("(prefers-reduced-motion: reduce)").matches, clamp = THREE.MathUtils.clamp;
+const cmDepth = (mm) => `${Math.round(mm / 5) * 5 / 10}cm쯤`;   // 깊이는 0.5cm 단위로 적는다 (2026-12-27)
 const SOL = ["도", "레", "미", "파", "솔", "라", "시"], RANGE = { 2: "가장 낮은", 3: "더 낮은", 4: "낮은", 5: "높은" }, find = (oct, digit, sharp) => N.find((n) => n.oct === oct && n.digit === digit && n.sharp === sharp);
 const state = { tab: "free", oct: 4, sharp: false, note: find(4, 3, false), kind: "", view: "왼손", sound: true, seen: "", ready: false, mm: -1, quiet: false, rate: 1 };
 
@@ -59,7 +60,7 @@ const light = (k) => glow.forEach((g, i) => (g.visible = i === k - 1));
 
 // ---- 음 고르기
 const ORN = { 농현: (n) => (n.semis ? "켜는 동안 줄을 얕게, 깊게 번갈아 눌러 음을 떱니다." : "켜는 동안 줄을 눌렀다 놓으며 본음과 그 위 사이를 떱니다."), 추성: () => "음의 끝에서 줄을 더 눌러 한 음 위로 밀어 올립니다.", 퇴성: (n) => (n.semis >= 2 ? "음의 끝에서 줄을 놓아 한 음 아래로 흘려 내립니다." : "한 음 위까지 누른 채 시작해 본음으로 내려옵니다.") };
-function tell(n) { const w = `${n.string}번 줄${n.semis ? ` ${Math.round(n.depth)}mm` : ""}`; return state.kind ? `${w}. ${ORN[state.kind](n)}` : n.semis ? `검지와 중지를 모아 ${n.string}번 줄을 ${Math.round(n.depth)}mm 누릅니다. 열린 음 ${D.strings[n.string - 1].open}보다 반음 ${n.semis}개 높습니다.` : `${n.string}번 줄을 누르지 않고 켭니다. 왼손은 줄 위에 얹어 둡니다.`; }
+function tell(n) { const w = `${n.string}번 줄${n.semis ? ` ${cmDepth(n.depth)}` : ""}`; return state.kind ? `${w}. ${ORN[state.kind](n)}` : n.semis ? `검지와 중지를 모아 ${n.string}번 줄을 ${cmDepth(n.depth)} 누릅니다. 열린 음 ${D.strings[n.string - 1].open}보다 반음 ${n.semis}개 높습니다.` : `${n.string}번 줄을 누르지 않고 켭니다. 왼손은 줄 위에 얹어 둡니다.`; }
 // 3D가 준비되기 전이나 3D를 열 수 없을 때는 그 음의 그림을 보여 준다
 function poster(n) { if (state.ready) return; const im = $("still"); im.src = `img/n/${n.id.replace("#", "s")}.webp`; im.alt = `${n.name}: 줄을 누르는 왼손의 그림`; im.hidden = false; }
 let tid = 0, job = 0, tone = null;
@@ -75,7 +76,7 @@ function hush() { job++; clearTimeout(tid); tone = null; player?.stop(); voice.s
 function press(oct, digit, sharp, key) {
   state.oct = oct; state.sharp = sharp; const n = find(oct, digit, sharp), name = `${RANGE[oct]} ${SOL[digit - 1]}${sharp ? "♯" : ""}`; let msg;
   if (!n) msg = sharp && digit === 3 ? "미♯은 파와 같은 음입니다. 반음을 끄고 4번을 누르세요." : sharp && digit === 7 ? "시♯은 도와 같은 음입니다. 한 음역 위의 1번을 누르세요." : "아쟁의 가장 낮은 음은 솔2입니다. 이 음역에서는 5, 6, 7번을 누르세요.";
-  else if (n.state === "out") msg = `${n.name}: 이 아쟁으로는 낼 수 없는 음입니다. 8번 줄을 ${Math.round(n.need)}mm 눌러야 하는데, 53mm인 솔5에서 이미 손이 앞판에 거의 닿습니다.`;
+  else if (n.state === "out") msg = `${n.name}: 이 아쟁으로는 낼 수 없는 음입니다. 8번 줄을 ${cmDepth(n.need)} 눌러야 하는데, ${cmDepth(N.find((x) => x.id === "G5").depth)}인 솔5에서 이미 손이 앞판에 거의 닿습니다.`;
   else { const lost = state.kind && player && !player.can(n.name, state.kind) ? state.kind : ""; if (lost) state.kind = ""; play(n, { kind: state.kind }); msg = lost ? `이 음에서는 줄을 더 누를 여유가 없어 ${lost}을 할 수 없습니다. 그대로 켭니다.` : tell(n); }
   $("say").textContent = msg; if (key) got(key, n, name); paint();
 }
@@ -97,7 +98,7 @@ function paintGauge(n) {
   for (const x of on) { const y = GY(x.depth), me = x === n, ty = (low[x.sharp] = Math.max(y, low[x.sharp] + 11.5)); g.append(svg("line", { x1: x.sharp ? 66 : 59, x2: x.sharp ? 73 : 66, y1: y, y2: y, class: "tick" }), svg("text", { x: x.sharp ? 77 : 55, y: ty + 3.8, "text-anchor": x.sharp ? "start" : "end", class: me ? "on" : "" }, x.name)); }
   g.append(svg("circle", { id: "knob", cx: 66, cy: GY(n.depth), r: 4.6, class: "knob" })); state.mm = -1; $("g-cap").textContent = `${n.string}번 줄의 깊이`;
 }
-function facts(n) { $("f-str").textContent = `${n.string}번`; $("f-dep").textContent = n.semis ? `${Math.round(n.depth)}mm` : "얹기"; $("f-bow").textContent = `${Math.abs(Math.round(n.tilt))}° ${n.tilt > 0 ? "올림" : "내림"}`; }
+function facts(n) { $("f-str").textContent = `${n.string}번`; $("f-dep").textContent = n.semis ? cmDepth(n.depth) : "얹기"; $("f-bow").textContent = `${Math.abs(Math.round(n.tilt))}° ${n.tilt > 0 ? "올림" : "내림"}`; }
 function paint() {
   const app = $("app"), free = state.tab === "free"; app.dataset.tab = state.tab; app.dataset.phase = free ? "" : F.phase; app.dataset.way = F.way; for (const b of all("#tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === state.tab);
   for (const b of all("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view); $("sound").setAttribute("aria-pressed", state.sound); $("sound").textContent = state.sound ? "소리 켬" : "소리 끔"; awake(!free && F.way === "play" && F.running); if (!free) return paintLesson();
@@ -116,7 +117,7 @@ let made = null, cols = [];
 const ROW = [0, 0.2, 0.4, 0.7, 1], place = (h, one) => { if (one) return h / 7; h = clamp(h, 0, 4); const i = Math.min(3, Math.floor(h)); return ROW[i] + (ROW[i + 1] - ROW[i]) * (h - i); };
 function buildBoard(s) {
   made = s; const notes = s.ids.map((i) => N.find((n) => n.id === i)), b = $("board"), one = s.strings.length === 1; b.className = one ? "one" : notes.every((n) => !n.semis) ? "bare" : ""; b.style.setProperty("--n", s.strings.length); b.setAttribute("aria-label", `${s.name}: 줄과 깊이`);
-  b.innerHTML = s.strings.map((k) => `<div class="col" data-k="${k}"><span>${k}번${s.strings.length > 5 ? "" : " 줄"}</span><div><u style="width:${(1 + D.strings[k - 1].r * 3).toFixed(1)}px"></u><i></i>${notes.filter((n) => n.string === k).map((n, i) => `<button data-note="${n.id}" class="${one ? (i % 2 ? "r" : "l") : ""}" style="--s:${place(n.semis, one).toFixed(4)}"><b>${n.name}</b>${n.semis ? ` <small>${Math.round(n.depth)}mm</small>` : s.strings.length > 5 ? "" : " <small>얹기</small>"}<em></em></button>`).join("")}</div></div>`).join(""); cols = [...b.querySelectorAll(".col")].map((c) => ({ k: +c.dataset.k, i: c.querySelector("i"), one, h: null }));
+  b.innerHTML = s.strings.map((k) => `<div class="col" data-k="${k}"><span>${k}번${s.strings.length > 5 ? "" : " 줄"}</span><div><u style="width:${(1 + D.strings[k - 1].r * 3).toFixed(1)}px"></u><i></i>${notes.filter((n) => n.string === k).map((n, i) => `<button data-note="${n.id}" class="${one ? (i % 2 ? "r" : "l") : ""}" style="--s:${place(n.semis, one).toFixed(4)}"><b>${n.name}</b>${n.semis ? ` <small>${cmDepth(n.depth)}</small>` : s.strings.length > 5 ? "" : " <small>얹기</small>"}<em></em></button>`).join("")}</div></div>`).join(""); cols = [...b.querySelectorAll(".col")].map((c) => ({ k: +c.dataset.k, i: c.querySelector("i"), one, h: null }));
 }
 /** 음계 단추의 작은 그림: 가로가 줄 여덟, 세로가 깊이 */
 function mini(s) { const P = s.ids.map((i) => N.find((n) => n.id === i)), y = (n) => 4 + n.semis * 3.1; return `<svg viewBox="0 0 52 30" aria-hidden="true">${D.strings.map((_, i) => `<path d="M${5 + i * 6} 2V28"/>`).join("")}${P.map((n) => `<circle cx="${5 + (n.string - 1) * 6}" cy="${y(n).toFixed(1)}" r="2.5"/>`).join("")}</svg>`; }
@@ -131,7 +132,7 @@ function paintLesson() {
   if (!player || p === "end") for (const c of cols) fill(c, p !== "end" && c.k === n.string ? place(n.semis, c.one) : null);
   for (const b of all("#board button")) {
     const x = N.find((y) => y.id === b.dataset.note), i = F.list.indexOf(x), done = i >= 0 && (i < F.i || p === "end" || (p === "right" && i === F.i)), cur = i === F.i && F.running, c = b.classList; c.toggle("off", i < 0); c.toggle("done", done); c.toggle("miss", done && !!F.marks[i]); c.toggle("now", cur && ["show", "turn", "right"].includes(p)); c.toggle("hint", cur && F.hint); c.toggle("bad", F.bad === x); b.tabIndex = F.way === "touch" ? 0 : -1;
-    b.lastElementChild.textContent = !done || F.way === "play" ? "" : F.marks[i] ? "△" : "○"; b.setAttribute("aria-label", `${x.name}, ${x.string}번 줄${x.semis ? ` ${Math.round(x.depth)}mm` : ", 누르지 않은 음"}${done ? (F.marks[i] ? ", 다시 볼 음" : ", 마친 음") : ""}`);
+    b.lastElementChild.textContent = !done || F.way === "play" ? "" : F.marks[i] ? "△" : "○"; b.setAttribute("aria-label", `${x.name}, ${x.string}번 줄${x.semis ? ` ${cmDepth(x.depth)}` : ", 누르지 않은 음"}${done ? (F.marks[i] ? ", 다시 볼 음" : ", 마친 음") : ""}`);
   }
   $("p-name").textContent = `${F.scale.name}${F.part ? " · 틀린 음" : F.up ? " · 올라가기" : " · 내려오기"}`; $("p-num").textContent = `${Math.min(F.i + 1, r.all)} / ${r.all}`; $("again").textContent = F.way === "touch" ? "다시 듣기" : p === "pause" ? "이어서 하기" : "잠깐 멈춤";
   $("a-turn").textContent = F.part ? "처음부터" : F.up ? "내려오기" : "올라가기"; $("a-turn").dataset.after = F.part ? "full" : "turn"; $("a-miss").hidden = !r.miss.length; $("a-miss").classList.toggle("go", !!r.miss.length); $("a-turn").classList.toggle("go", !r.miss.length); if (!$("got").classList.contains("key")) $("got").textContent = F.way === "touch" ? "숫자 키로도 누릅니다. 0은 다시 듣기, Esc는 그만하기입니다." : "0은 잠깐 멈춤, Esc는 그만하기입니다.";
