@@ -60,14 +60,14 @@ page=f'''<!DOCTYPE html>
 <p id="got">점선은 선생님 확인 전의 시험 음입니다.</p></div>
 </div>
 
-<div class="rest"><h2>음계 따라 하기</h2>
+<div class="rest"><div id="how" hidden><h2>음계 따라 하기</h2>
 <ol class="pts">
 <li><strong>듣고, 보고, 같은 음을 누릅니다.</strong>두 손이 한 음을 켜고 멈추면 판에서 그 음을 누릅니다. 맞으면 그 음이 한 번 더 울리고 다음 음으로 넘어갑니다.</li>
 <li><strong>판의 세로줄은 아쟁의 줄이고, 아래 칸일수록 깊이 누른 음입니다.</strong>아쟁의 음은 줄과 깊이로 정해지므로 계이름과 운지를 함께 익힐 수 있습니다. 숫자 키로 눌러도 됩니다.</li>
 <li><strong>막히면 알려 줍니다.</strong>5초 동안 누르지 않으면 찾는 칸의 테두리가 빛납니다. 다른 음을 누르면 몇 번 줄로 가야 하는지, 더 깊이 눌러야 하는지를 글로 알려 줍니다.</li>
 <li><strong>익숙해지면 먼저 누릅니다.</strong>들려주기 전에 다음 음을 누르면 기다리지 않고 넘어갑니다. 끝나면 한 번에 누른 음의 수를 보여 주고, 틀린 음만 다시 할 수 있습니다.</li>
 <li><strong>악기를 들고 있을 때는 '악기로 켜기'를 고릅니다.</strong>두 손이 악기에 있으면 화면을 누를 수 없습니다. 그래서 한 음을 들려준 뒤 3초 동안 켤 시간을 두고 저절로 넘어갑니다.</li>
-</ol></div>
+</ol></div><button id="howBtn" type="button" aria-expanded="false" aria-controls="how">음계 따라 하기 방법 보기</button></div>
 </div></section>
 
 <section class="band line"><div class="in"><h2>음계 여섯 가지</h2><p>음계 이름을 누르면 위 화면에서 바로 시작합니다. 교재에는 음계를 익히는 순서가 나오지 않습니다. 여섯 음계는 줄과 깊이를 익히기 좋게 고른 것이고, 선생님의 확인을 받지 않았습니다.</p>
