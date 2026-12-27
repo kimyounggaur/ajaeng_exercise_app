@@ -28,7 +28,7 @@ page=f'''<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>아쟁 계이름 앱 구상</title>
+<title>아쟁 계이름 앱</title>
 <meta name="claude:search" content="아쟁 운지법과 계이름을 배우는 모바일 웹앱의 2단계 시험 화면과 구상. 음 고르기: 숫자 단추나 Ctrl, Shift, Alt 단축키로 37음을 고르면 두 손의 3D가 그 음을 켜고 줄 지도, 깊이 자, 합성음이 함께 바뀐다. 음계 따라 하기: 여섯 음계를 한 음씩 켜 보이면 줄과 깊이로 된 판에서 같은 음을 누른다. 악기로 켜기, 틀린 음만 다시 하기, 음 표, 단축키, 단계, 정한 것이 있다. 흰 바탕에 짙은 나무색 판과 하늘색 강조.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
@@ -37,7 +37,7 @@ page=f'''<!DOCTYPE html>
 </head>
 <body>
 <section class="band" id="top"><div class="in hero">
-<header class="head"><h1>아쟁 계이름 앱</h1><p>2단계 시험 화면입니다. '음 고르기'에서는 숫자 단추나 단축키로 고른 음을 두 손이 한 활 켭니다. '음계 따라 하기'에서는 화면이 한 음씩 켜 보이고, 같은 음을 따라 누릅니다.</p></header>
+<header class="head"><h1>아쟁 계이름 앱</h1><p>'음 고르기'에서는 숫자 단추나 단축키로 고른 음을 두 손이 한 활 켭니다. '음계 따라 하기'에서는 화면이 한 음씩 켜 보이고, 같은 음을 따라 누릅니다.</p></header>
 
 <div class="app" id="app" data-tab="free" aria-label="앱 시험 화면">
 <div id="tabs" role="group" aria-label="하는 일"><button data-tab="free" aria-pressed="true">음 고르기</button><button data-tab="lesson" aria-pressed="false">음계 따라 하기</button></div>
@@ -91,10 +91,10 @@ page=f'''<!DOCTYPE html>
 <tr><td><kbd>−</kbd> <kbd>+</kbd></td><td>음역을 한 칸 아래로, 위로</td></tr>
 <tr><td><kbd>0</kbd> <kbd>Esc</kbd></td><td>음계 따라 하기에서 다시 듣기, 그만하기</td></tr>
 </tbody></table><p class="soft small after">음계 따라 하기에서도 같은 단축키로 답합니다. 숫자만 누르면 지금 찾는 음의 음역으로 받습니다.</p></div>
-<div><h2>키가 앱까지 오는지</h2><p>키보드가 있는 기기에서 위 시험 화면을 한 번 누른 다음 <kbd>Ctrl</kbd> + <kbd>3</kbd>을 눌러 보세요. 키패드 아래의 '받은 키'에 미4가 나오면 됩니다.</p>
+<div><h2>키가 앱까지 오는지</h2><p>키보드가 있는 기기에서 위 앱 화면을 한 번 누른 다음 <kbd>Ctrl</kbd> + <kbd>3</kbd>을 눌러 보세요. 키패드 아래의 '받은 키'에 미4가 나오면 됩니다.</p>
 <ul class="notes"><li>크롬에서 Ctrl + 숫자는 탭을 옮기는 키입니다. 이 화면이 먼저 받아 막게 했지만 실제 키보드로는 확인하지 못했습니다.</li><li>키를 글자가 아니라 자판의 자리로 읽습니다. 그래서 Shift + 2가 @로 바뀌어도 레5가 골라집니다.</li><li>맥에서는 설정에 따라 Ctrl + 숫자가 데스크톱 전환일 수 있습니다.</li><li>Alt + 3(미♯)과 Alt + 7(시♯)은 같은 음인 파와 도를 알려 주는 안내만 나옵니다.</li></ul></div></div></section>
 
-<section class="band line"><div class="in"><h2>음 {len(N)}개의 줄과 깊이</h2><p>음 이름을 누르면 시험 화면이 그 음으로 바뀝니다. 어느 줄에서 낼지는 가장 적게 누르는 줄로 골랐고, 선생님의 확인을 받지 않았습니다. 깊이는 사진에서 되짚은 치수로 계산한 값입니다.</p>
+<section class="band line"><div class="in"><h2>음 {len(N)}개의 줄과 깊이</h2><p>음 이름을 누르면 앱 화면이 그 음으로 바뀝니다. 어느 줄에서 낼지는 가장 적게 누르는 줄로 골랐고, 선생님의 확인을 받지 않았습니다. 깊이는 사진에서 되짚은 치수로 계산한 값입니다.</p>
 <div class="wrap"><table id="all"><thead><tr><th>키</th><th>음</th><th>줄</th><th>올림</th><th>깊이</th><th>상태</th></tr></thead>{table}</table></div></div></section>
 
 <section class="band line"><div class="in cols"><div><h2>단계</h2>
