@@ -115,7 +115,7 @@ export class AjaengPlayer {
     if (s.move) { s.next = [name, o]; return; } const p = this.#plan(x), a = this.motion.R.arc[n.string - 1]; Object.assign(s, { name, ornament: x.ornament, width: x.width, rate: x.rate, long: x.long, move: p.m, mt: -p.wait, mute: p.mute, speed: o.speed || 1, t: 0 });
     if (p.m.k1 !== n.string) { const S1 = clamp(s.S, LO + a, HI + a); s.cross = { t: 0, from: p.cross, a: s.angle, b: this.motion.R.tilt[n.string - 1], shift: S1 - s.S, done: 0 }; }
     // 활의 방향과 빠르기: 번갈아 긋되, 남은 활이 모자라면 넉넉한 쪽으로 긋는다
-    s.dir = -s.dir; const d = clamp(s.S + (s.cross?.shift || 0) - a, LO, HI), room = (q) => (q > 0 ? HI - d : d - LO), want = Math.min(0.3, 0.155 / x.long) * x.long; if (room(s.dir) < want * 0.5 && room(-s.dir) > room(s.dir)) s.dir = -s.dir; s.pace = clamp(Math.min(want, room(s.dir)) / x.long, 0.03, 0.3);
+    s.dir = -s.dir; const d = clamp(s.S + (s.cross?.shift || 0) - a, LO, HI), room = (q) => (q > 0 ? HI - d : d - LO), want = Math.min(0.3, 0.155 / x.long) * x.long; if (room(s.dir) < want * 0.5 && room(-s.dir) > room(s.dir)) s.dir = -s.dir; s.pace = clamp(Math.min(want, room(s.dir) - 0.006) / x.long, 0.03, 0.3);      // 활의 끝에서 4mm를 남기고 되돌아오므로, 음이 끝나기 전에 되돌지 않게 그만큼 덜 긋는다
   }
   #follow(dt) {
     const q = this.list, s = this.state; q.t += dt; const x = q.L[q.i + 1];

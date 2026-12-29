@@ -1,0 +1,8 @@
+// 여러 설정을 견준다. 0.2초 창마다 한 주기에 미끄러지는 횟수를 세어, 1에서 12% 넘게 벗어난 창의 비율을 음마다 적는다
+import { load, NOTES } from "./lab.mjs"; const A = load(), fsI = +(process.env.FSI || 96000), sets = JSON.parse(process.argv[2] || "[{}]"), notes = process.argv[3] ? JSON.parse(process.argv[3]) : NOTES.map((n) => [n.key, n.midi]), gains = JSON.parse(process.argv[4] || "[0.3,0.5,0.7,0.9,1]"), seeds = [12345, 11, 222, 3333, 44444, 5], B = 256;
+const O = [43, 48, 50, 55, 60, 62, 67, 72];
+for (const opt of sets) { const cells = []; let bw = 0, tw = 0, longRuns = 0, runs = 0;
+  for (const [key, midi] of notes) { let b = 0, n = 0; const f0 = 440 * 2 ** ((midi - 69) / 12), tmp = new Float32Array(B), win = Math.round(0.2 * fsI / B);
+    for (const g of gains) for (const sd of seeds) { const s = new A.AjString(fsI, { ...A.AJ_DEF, ...opt, seed: sd, drift: 0 }); s.start(key, midi, 1); let last = 0, c = 0, cons = 0, mx = 0; runs++; for (let i = 0; i < Math.round(2.5 * fsI / B); i++) { s.ctrl(midi, g, 1, B / fsI); tmp.fill(0); s.run(tmp, B, B / fsI); if (++c === win) { if (i * B / fsI > 0.6) { n++; if (Math.abs((s.slips - last) / (f0 * win * B / fsI) - 1) > 0.12) { b++; cons++; mx = Math.max(mx, cons); } else cons = 0; } last = s.slips; c = 0; } } if (mx >= 2) longRuns++; }
+    cells.push(`${midi}:${(100 * b / n).toFixed(0)}`); bw += b; tw += n; }
+  console.log(`${(100 * bw / tw).toFixed(1).padStart(5)}%  long ${longRuns}/${runs}  ${JSON.stringify(opt)}  ${cells.filter((c) => !c.endsWith(":0")).join(" ")}`); }

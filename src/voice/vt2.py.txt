@@ -1,0 +1,29 @@
+"""소리 끄기와 켜기, 화면 가리기와 돌아오기를 시험한다. 소리 장치로 나가는 소리를 모두 모아 0.05초마다의 크기를 본다"""
+import sys, json
+from playwright.sync_api import sync_playwright
+url = sys.argv[1]
+TAP = """
+(() => { const C = AudioNode.prototype.connect, log = (window.__v = { ctx: null, ev: [] });
+  AudioNode.prototype.connect = function (d, ...a) { if (d instanceof AudioDestinationNode && !log.ctx && !(this instanceof ScriptProcessorNode)) { const c = (log.ctx = this.context), s = c.createScriptProcessor(2048, 2, 1); s.onaudioprocess = (e) => { const x = e.inputBuffer.getChannelData(0); let p = 0; for (const v of x) p = Math.max(p, Math.abs(v)); log.ev.push([performance.now(), p]); }; C.call(this, s); C.call(s, d); log.keep = s; } return C.call(this, d, ...a); };
+  let hid = false; Object.defineProperty(document, 'hidden', { get: () => hid }); Object.defineProperty(document, 'visibilityState', { get: () => (hid ? 'hidden' : 'visible') });
+  window.__hide = (v) => { hid = v; document.dispatchEvent(new Event('visibilitychange')); };
+  window.__peak = (ms) => { const t = performance.now(); let p = 0, n = 0; for (const [a, b] of log.ev) if (a > t - ms) { p = Math.max(p, b); n++; } return [+p.toFixed(5), n]; };
+})();
+"""
+R = {}
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']); pg = b.new_page(viewport={'width': 390, 'height': 844}); errs = []
+    pg.on('console', lambda m: errs.append(m.type + ': ' + m.text[:200]) if m.type == 'error' and 'Failed to load resource' not in m.text else None); pg.on('pageerror', lambda e: errs.append('uncaught: ' + str(e)[:300]))
+    pg.add_init_script(TAP); pg.goto(url, wait_until='load'); pg.wait_for_timeout(8000); st = lambda: pg.evaluate("window.__v.ctx ? window.__v.ctx.state : null"); pk = lambda ms: pg.evaluate(f"window.__peak({ms})")
+    pg.click('#digits button[data-d="5"]'); pg.wait_for_timeout(1200); R['1 켜는 동안'] = [st(), pk(300)]
+    pg.click('#sound'); pg.wait_for_timeout(120); pg.wait_for_timeout(500); R['2 끈 뒤 0.6초'] = [st(), pk(200)]
+    pg.wait_for_timeout(600); pg.click('#sound'); pg.wait_for_timeout(500); R['3 다시 켠 뒤 0.5초(누르지 않음, 여음이 새면 안 됨)'] = [st(), pk(480)]
+    pg.click('#digits button[data-d="1"]'); pg.wait_for_timeout(1200); R['4 다시 누름'] = [st(), pk(300)]
+    pg.evaluate("window.__hide(true)"); pg.wait_for_timeout(700); R['5 가린 뒤 0.7초'] = [st(), pk(200)]
+    pg.evaluate("window.__hide(false)"); pg.wait_for_timeout(700); R['6 돌아온 뒤(누르지 않음)'] = [st(), pk(600)]
+    pg.click('#digits button[data-d="6"]'); pg.wait_for_timeout(1200); R['7 돌아와서 누름'] = [st(), pk(300)]
+    pg.wait_for_timeout(3500); R['8 음이 끝난 뒤'] = [st(), pk(300)]
+    # 빠르게 번갈아 누르기
+    for i in range(12): pg.click(f'#digits button[data-d="{i % 7 + 1}"]'); pg.wait_for_timeout(90)
+    pg.wait_for_timeout(1000); R['9 빠르게 12번 누른 뒤'] = [st(), pk(400)]; R['errors'] = errs; b.close()
+for k, v in R.items(): print(k, json.dumps(v, ensure_ascii=False))

@@ -1,0 +1,8 @@
+import subprocess, os
+NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+for bank in ["FluidR3_GM", "MusyngKite"]:
+    for ins in ["cello", "viola", "fiddle"]:
+        for m in range(43, 80):
+            src = f"sf/{bank}/{ins}-mp3/{NAMES[m % 12]}{m // 12 - 1}.mp3"; dst = f"wav/{bank[:2]}_{ins}_{m}.f32"
+            if os.path.exists(src) and not os.path.exists(dst): subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-ac", "1", "-ar", "48000", "-f", "f32le", dst], check=True)
+print(len(os.listdir("wav")))

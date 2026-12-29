@@ -25,14 +25,14 @@ python3 -m http.server 8000
 | 경로 | 내용 |
 | --- | --- |
 | `index.html` | 앱 화면 |
-| `js/` | `app.js` 화면, `follow.js` 음계 따라 하기, `aj_player.js` 3D 연주, `voice.js` 소리 |
+| `js/` | `app.js` 화면, `follow.js` 음계 따라 하기, `aj_player.js` 3D 연주, `voice.js`와 `aj_voice_worklet.js` 합성음 |
 | `data/player.txt` | 3D 모델(GLB)을 gzip과 base64로 담은 파일 |
 | `img/n/` | 계이름별 그림 37장 |
 | `vendor/` | three.js 등 외부 라이브러리 |
 | `src/` | 화면을 만드는 스크립트, 시험 코드, 음과 운지 자료 |
 | `LICENSES.txt` | 쓴 외부 자료와 라이선스 |
 
-화면을 다시 만드는 방법은 `src/README.txt`를 보세요.
+화면을 다시 만드는 방법은 `src/README.txt`를, 합성음을 만들고 재는 방법은 `src/voice/README.txt`를 보세요.
 
 ## 자료
 

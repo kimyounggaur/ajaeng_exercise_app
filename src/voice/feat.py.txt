@@ -1,0 +1,50 @@
+"""켠 소리의 특징을 잰다. 음높이가 흔들려도(농현, 비브라토) 배음과 잡음을 가를 수 있게, 먼저 음높이를 곧게 편 다음 잰다"""
+import numpy as np
+from scipy import signal
+def inst_phase(x, fs, f0, bw=0.12):
+    """기음 또는 둘째·셋째 배음 가운데 가장 뚜렷한 것의 위상을 배음 번호로 나눠, 기음의 위상을 얻는다"""
+    best = None
+    for h in (1, 2, 3, 4):
+        lo, hi = h * f0 - bw * f0 * h ** 0.5, h * f0 + bw * f0 * h ** 0.5
+        if hi > fs * 0.45: break
+        sos = signal.butter(3, [lo, hi], btype="band", fs=fs, output="sos"); y = signal.sosfiltfilt(sos, x); a = signal.hilbert(y); e = np.sqrt(np.mean(np.abs(a) ** 2))
+        if best is None or e > best[0] * 1.3: best = (e, h, np.unwrap(np.angle(a)) / h)
+    return best[1], best[2]
+def straighten(x, fs, f0, a, b):
+    """a~b초를 잘라, 한 주기의 표본 수가 늘 같도록 다시 읽는다. 돌려주는 것: 편 소리, 새 표본화 주파수, 평균 음높이, 순간 음높이"""
+    pad = 0.15; i0 = max(0, int((a - pad) * fs)); i1 = min(len(x), int((b + pad) * fs)); y = x[i0:i1]; h, ph = inst_phase(y, fs, f0); t = np.arange(len(y)) / fs
+    sel = (t >= a - i0 / fs) & (t <= b - i0 / fs); fi = np.gradient(ph) * fs / (2 * np.pi); fm = np.median(fi[sel]); p = ph / (2 * np.pi); p0, p1 = p[sel][0], p[sel][-1]
+    N = int(round(fs / fm)); n = int(np.floor(p1 - p0)) * N; grid = p0 + np.arange(n) / N; mono = np.maximum.accumulate(p + np.arange(len(p)) * 1e-12); tt = np.interp(grid, mono, t)
+    from scipy.interpolate import CubicSpline
+    k = np.clip(tt * fs, 0, len(y) - 1); z = CubicSpline(np.arange(len(y)), y)(k); return z, N * fm, fm, fi[sel], N
+BANDS = [(60, 500), (500, 1000), (1000, 2000), (2000, 4000), (4000, 8000)]
+def features(x, fs, f0, a=0.7, b=1.7):
+    z, fs2, fm, fi, N = straighten(x, fs, f0, a, b); P = len(z) // N; z = z[:P * N].reshape(P, N); out = dict(f=fm, cents=1200 * np.log2(fm / f0))
+    # 배음과 잡음: 네 주기 묶음마다 평균(되풀이되는 부분)과 나머지로 가른다
+    w = 4; Q = P // w; H = {}; Nn = {}
+    har = np.zeros(N // 2 + 1); noi = np.zeros(N // 2 + 1)
+    for q in range(Q):
+        B = z[q * w:(q + 1) * w]; m = B.mean(0); r = B - m; har += np.abs(np.fft.rfft(m)) ** 2; noi += (np.abs(np.fft.rfft(r, axis=1)) ** 2).mean(0) * w / (w - 1)
+    har -= noi / w; f = np.arange(N // 2 + 1) * fm
+    for i, (lo, hi) in enumerate(BANDS):
+        s = (f >= lo) & (f < hi) & (f > 0.5 * fm); h = max(har[s].sum(), 1e-20) if s.any() else np.nan; n = max(noi[s].sum(), 1e-20) if s.any() else np.nan; H[i] = h; Nn[i] = n
+    s = (f > 0.5 * fm) & (f < 8000); out["hnr"] = 10 * np.log10(max(har[s].sum(), 1e-20) / max(noi[s].sum(), 1e-20)); out["bands"] = [10 * np.log10(H[i] / Nn[i]) if H[i] == H[i] else np.nan for i in range(len(BANDS))]
+    tot = har[s].sum() + noi[s].sum(); out["level"] = [10 * np.log10((H[i] + Nn[i]) / tot) if H[i] == H[i] else np.nan for i in range(len(BANDS))]
+    out["harm"] = 10 * np.log10(np.maximum(har[1:21], 1e-20) / har[1:21].max()) if N // 2 > 21 else None
+    # 크기의 흔들림(dB), 음높이의 흔들림(센트)
+    env = np.sqrt((z ** 2).mean(1)); fr = fm; e = 20 * np.log10(env / env.mean()); c = 1200 * np.log2(np.maximum(fi, 1) / fm)
+    def bp(v, rate, lo, hi):
+        if rate / 2 <= lo * 1.05: return np.nan
+        hi = min(hi, rate * 0.45); return np.std(signal.sosfiltfilt(signal.butter(2, [lo, hi], btype="band", fs=rate, output="sos"), v - v.mean()))
+    out["am_slow"] = bp(e, fr, 0.7, 8); out["am_fast"] = bp(e, fr, 8, 40); out["fm_slow"] = bp(c, fs, 0.7, 8); out["fm_fast"] = bp(c, fs, 8, 40); s = (f > 0.5 * fm); out["cen"] = (f[s] * (har[s] + noi[s])).sum() / (har[s] + noi[s]).sum(); return out
+def attack(x, fs):
+    """크기가 10%에서 90%까지 오르는 시간(ms). 기준은 0.5~1.2초의 가운데값"""
+    e = np.sqrt(signal.sosfiltfilt(signal.butter(2, 60, fs=fs, output="sos"), x * x).clip(0)); on = np.argmax(np.abs(x) > 0.02 * np.abs(x).max()); ref = np.median(e[on + int(0.5 * fs):on + int(1.2 * fs)]); i1 = on + np.argmax(e[on:] > 0.1 * ref); i9 = on + np.argmax(e[on:] > 0.9 * ref); return (i9 - i1) / fs * 1000
+def gap(x, fs, f0, a=0.7, b=1.7):
+    """배음 사이 한가운데(간격의 35~65%)에 깔린 잡음만 잰다. 비브라토와 크기의 흔들림은 배음 바로 곁에 모이므로 빠진다. 대역마다 배음 대 잡음(dB)과, 전체에 대한 잡음의 세기(dB)를 돌려준다"""
+    z, fs2, fm, fi, N = straighten(x, fs, f0, a, b); P = len(z) // N; z = z[:P * N] * np.hanning(P * N); X = np.abs(np.fft.rfft(z)) ** 2; k = np.arange(len(X)) / P; f = k * fm; fr = k - np.round(k); near = np.abs(fr) <= 0.2; mid = np.abs(fr) >= 0.35; tot = X[(f > 0.5 * fm) & (f < 8000)].sum(); R = []; L = []
+    for lo, hi in BANDS:
+        s = (f >= lo) & (f < hi) & (f > 0.6 * fm)
+        if not (s & near).any() or not (s & mid).any(): R.append(np.nan); L.append(np.nan); continue
+        d = np.mean(X[s & mid]); n = d * s.sum(); h = max(X[s & near].sum() - d * (s & near).sum(), 1e-20); R.append(10 * np.log10(h / n)); L.append(10 * np.log10(n / tot))
+    s = (f > 0.6 * fm) & (f < 8000); d = sum(10 ** (v / 10) for v in L if v == v); return dict(all=-10 * np.log10(d), bands=R, noise=L)

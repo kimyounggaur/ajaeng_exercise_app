@@ -1,0 +1,8 @@
+"""활의 세기에 따라 음높이가 얼마나 달라지는지 줄만 켠 소리로 잰다(센트)"""
+import sys, json; sys.path.insert(0, ".")
+import numpy as np, an
+from sweep import run
+fs = 96000; opt = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}; G = [0.3, 0.45, 0.6, 0.75, 0.9, 1.0]; rows = []
+for k, m in [(1, 43), (1, 47), (3, 52), (5, 60), (6, 65), (7, 69), (8, 72), (8, 79)]:
+    f0 = 440 * 2 ** ((m - 69) / 12); c = [an.cents(an.f0_est(run(k, m, {**opt, "drift": 0, "jitter": 0}, 2.2, g), fs, f0, 1.0, 2.1), f0) for g in G]; rows.append(c); print(k, m, " ".join(f"{v:+5.2f}" for v in c))
+R = np.array(rows); d = R - R[:, [4]]; print('mean vs g=0.9:', ' '.join(f'{v:+5.2f}' for v in d.mean(0))); x = np.tile(0.9 - np.array(G), len(rows)); y = d.ravel(); print('slope cents per (0.9-g): %.2f' % ((x * y).sum() / (x * x).sum()))

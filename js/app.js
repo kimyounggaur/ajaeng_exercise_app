@@ -62,11 +62,13 @@ function draw(dt, must) {
 function size() { if (!renderer) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
 function frame(t) {
   requestAnimationFrame(frame); if (document.hidden || !player || !renderer) { wasHidden = true; last = t; return; }
-  const dt = wasHidden ? 0 : Math.min(1, (t - last) / 1000); wasHidden = false; last = t; const moved = player.tick(dt * state.rate); tone ? voice.set(tone.midi, tone.gain) : voice.set(player.midi, state.quiet ? 0 : player.gain);
+  const dt = wasHidden ? 0 : Math.min(1, (t - last) / 1000); wasHidden = false; last = t; const moved = player.tick(dt * state.rate); sing();
   if (state.tab === "free") { const mm = player.state.k === state.note.string ? player.state.h * 1000 : 0; if (Math.abs(mm - state.mm) > 0.05) { state.mm = mm; $("knob")?.setAttribute("cy", GY(mm).toFixed(1)); $("fill")?.setAttribute("y2", GY(mm).toFixed(1)); } }      // 깊이 자는 지금 누르는 깊이를 따라간다
   if (moved || dirty) paintPress(); if (player.name !== state.seen) { state.seen = player.name; if (state.view === "왼손") look(); }                                                // 왼손 화면은 손이 옮겨 간 줄을 따라간다
   const must = moved || dirty; dirty = false; draw(Math.min(dt, 0.1), must);
 }
+/** 지금 켜는 음을 소리에 알린다: 높이, 활의 세기와 방향, 줄. 활이 다른 줄 위를 지나가는 동안에는 소리를 내지 않는다 */
+function sing() { if (tone) voice.set(tone.midi, tone.gain, 1, tone.key); else { const s = player.state; voice.set(player.midi, state.quiet || player.contact !== state.note.string ? 0 : player.gain, s.v < 0 ? -1 : 1, player.contact); } }
 // 켜는 줄을 파랗고 굵게 덧그린다. 줄과 같은 뼈대와 떨림을 쓰고, 화면에서 늘 같은 굵기로 보이게 한다
 const px = { value: 0 }, buf = new THREE.Vector2(); let glow = [];
 function glows(p) {
@@ -88,9 +90,9 @@ function play(n, { kind = "", sec = kind ? 3.6 : 2.4, quiet = false, soon = fals
   const me = ++job, end = () => { if (me === job) done?.(); }; clearTimeout(tid); state.note = n; state.quiet = quiet; tone = null; if (state.sound) { if (!voice.on) voice.toggle(); else voice.wake(); } poster(n); light(n.string); dirty = true;
   if (player && !still) { player.sequence([{ note: n.name, ornament: kind, beats: sec }], { beat: 1, soon, onEnd: end }); return; }
   if (player) player.note(n.name, { now: true, bow: false });                      // 움직임을 줄인 기기에서는 자세만 바꾸고 소리를 낸다
-  tone = { midi: n.midi, gain: quiet ? 0 : 0.9 }; voice.set(tone.midi, tone.gain); tid = setTimeout(() => { if (tone) tone.gain = 0; voice.set(n.midi, 0); tid = setTimeout(end, 250); }, sec * 1000);
+  tone = { midi: n.midi, gain: quiet ? 0 : 0.9, key: n.string }; voice.set(n.midi, tone.gain, 1, n.string); tid = setTimeout(() => { if (tone) tone.gain = 0; voice.set(n.midi, 0, 1, n.string); tid = setTimeout(end, 250); }, sec * 1000);
 }
-function hush() { job++; clearTimeout(tid); tone = null; player?.stop(); voice.set(state.note.midi, 0); }
+function hush() { job++; clearTimeout(tid); tone = null; player?.stop(); voice.set(state.note.midi, 0, 1, state.note.string); }
 /** 음역(2~5), 숫자(1~7), 반음인지. key는 받은 단축키의 이름 */
 function press(oct, digit, sharp, key) {
   const n = find(oct, digit, sharp), name = `${RANGE[oct]} ${SOL[digit - 1]}${sharp ? "♯" : ""}`; if (!key || (n && n.state !== "out")) { state.oct = oct; state.sharp = sharp; } let msg;
@@ -164,8 +166,8 @@ function awake(on) { if (on === wish) return; wish = on; const seq = ++lockSeq; 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     wasHidden = true;
-    if (state.tab === "free") hush();
-    else if (F.way === "play" && F.running && F.phase !== "pause") F.pause();
+    if (state.tab === "free") { hush(); state.quiet = true; }                       // 돌아왔을 때 멈추던 활의 끝소리가 새어 나오지 않게 한다
+    else if (F.way === "play" && F.running && F.phase !== "pause") { F.pause(); state.quiet = true; }
     voice.mute(true);
   } else {
     if (state.sound && voice.on && (tone?.gain || (player?.busy && !state.quiet))) voice.wake();

@@ -1,0 +1,3 @@
+import { load, rawString, save } from "./lab.mjs"; const A = load(), fsI = 96000;
+const [name, key, midi, dur, optS, gain] = process.argv.slice(2); const opt = JSON.parse(optS || "{}");
+save(`out/${name}.f32`, rawString(A, fsI, +key, () => ({ midi: +midi, gain: +(gain || 1) }), +(dur || 2), opt));

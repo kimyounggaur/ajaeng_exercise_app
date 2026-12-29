@@ -1,0 +1,11 @@
+import sys, json; sys.path.insert(0, ".")
+import numpy as np, an
+fs = int(sys.argv[1]) if len(sys.argv) > 1 else 48000; O = [43, 48, 50, 55, 60, 62, 67, 72]; S = [[0, 1, 2, 3, 4], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5, 6, 7]]; rows = []
+print("key midi cents  hnr   rms   peak  loudA centroid tail0.3s tail1.0s")
+for i, a in enumerate(S):
+    for s in a:
+        m = O[i] + s; x = an.load(f"./out/full_{m}.f32"); ft = 440 * 2 ** ((m - 69) / 12); seg = x[int(1.0 * fs):int(1.9 * fs)]; f = an.f0_est(x, fs, ft, 1.0, 1.9)
+        r = dict(key=i + 1, semis=s, midi=m, cents=an.cents(f, ft), hnr=an.hnr(seg, fs, f), rms=an.rms_db(seg), peak=20 * np.log10(np.abs(x).max()), la=an.loud_a(seg, fs), cen=an.centroid(seg, fs)); rows.append(r)
+        print(f"{i+1} {m} {r['cents']:+6.2f} {r['hnr']:5.1f} {r['rms']:6.1f} {r['peak']:6.1f} {r['la']:6.1f} {r['cen']:6.0f}  {an.rms_db(x[int(2.25 * fs):int(2.35 * fs)]):6.1f} {an.rms_db(x[int(2.95 * fs):int(3.05 * fs)]):6.1f}")
+json.dump(rows, open("./out/meas.json", "w"))
+c = np.array([r["cents"] for r in rows]); la = np.array([r["la"] for r in rows]); print(f"cents: {c.min():+.2f}..{c.max():+.2f}  loudA: {la.min():.1f}..{la.max():.1f} (range {la.max()-la.min():.1f})  hnr {min(r['hnr'] for r in rows):.1f}..{max(r['hnr'] for r in rows):.1f}")

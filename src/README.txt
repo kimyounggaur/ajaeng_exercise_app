@@ -12,3 +12,5 @@ js/follow.js   음계 따라 하기: 음계 여섯 가지(SCALES), 차례, 안�
 한 음의 길이와 알려 주기까지의 시간은 follow.js의 SEC와 WAIT에 있다
 
 1단계(2026-12-27): gen2.py로 index.html을 만든 뒤 python3 src/stage1.py.txt를 실행하면 구상 메모를 빼고 밝은 화면(style3.css)을 씌운다(이미 적용했으면 건너뛴다). 깊이 글은 0.5cm 단위로 적는다(app.js의 cmDepth, follow.js의 dep). 1단계에서 넣지 않은 것: 줄별 건반 묶음, 그림 위 깊이 화살표, 합친 줄 지도, 오선, 수업 모드.
+
+합성음(2026-12-29): js/voice.js가 js/aj_voice_worklet.js의 활로 켜는 줄 모델을 돌린다. 만들고 재는 도구와 잰 결과는 src/voice/README.txt에 있다.

@@ -1,0 +1,32 @@
+"""float32 소리 파일을 재는 도구: 음높이(센트), 배음 세기, 배음 대 잡음, 음량"""
+import numpy as np
+from scipy import signal
+def load(p): return np.fromfile(p, dtype=np.float32).astype(np.float64)
+def f0_est(x, fs, f_guess, t0=None, t1=None):
+    """기음 근처만 남겨 위상의 기울기로 주파수를 잰다"""
+    a = int((t0 or 0) * fs); b = int((t1 or len(x) / fs) * fs); x = x[a:b]
+    sos = signal.butter(4, [f_guess * 0.75, f_guess * 1.33], btype="band", fs=fs, output="sos"); y = signal.sosfiltfilt(sos, x)
+    ph = np.unwrap(np.angle(signal.hilbert(y))); m = len(ph) // 10; t = np.arange(len(ph)) / fs
+    k = np.polyfit(t[m:-m], ph[m:-m], 1)[0]; return k / (2 * np.pi)
+def inst_f(x, fs, f_guess, bw=0.3):
+    sos = signal.butter(4, [f_guess * (1 - bw), f_guess * (1 + bw)], btype="band", fs=fs, output="sos"); y = signal.sosfiltfilt(sos, x)
+    ph = np.unwrap(np.angle(signal.hilbert(y))); return np.gradient(ph) * fs / (2 * np.pi)
+def harmonics(x, fs, f0, nh=40):
+    """배음마다의 세기: h×f0 둘레(±3%, 좁아도 ±6Hz)의 힘을 모은다. 음높이가 조금 흔들려도(요성, 느린 흔들림) 낮게 재지 않는다"""
+    n = len(x); w = np.hanning(n); X = np.abs(np.fft.rfft(x * w)) ** 2; f = np.fft.rfftfreq(n, 1 / fs); amps = []
+    for h in range(1, nh + 1):
+        if h * f0 > fs * 0.45: break
+        bw = max(6.0, 0.03 * h * f0); bw = min(bw, 0.45 * f0); sel = np.abs(f - h * f0) <= bw; amps.append(np.sqrt(X[sel].sum() / (w * w).sum() * 2))
+    return np.array(amps)
+def hnr(x, fs, f0):
+    """배음(빗 모양)과 그 사이의 힘을 스펙트럼에서 나눠 잰다"""
+    n = len(x); X = np.abs(np.fft.rfft(x * np.hanning(n))) ** 2; f = np.fft.rfftfreq(n, 1 / fs); k = np.round(f / f0); near = np.abs(f - k * f0) < max(4 * fs / n, 0.06 * f0)
+    band = (f > 0.5 * f0) & (f < min(8000, fs * 0.45)); H = X[band & near & (k >= 1)].sum(); N = X[band & ~near].sum() * (band.sum() / max(1, (band & ~near).sum())); return 10 * np.log10(H / max(N, 1e-30))
+def centroid(x, fs):
+    n = len(x); X = np.abs(np.fft.rfft(x * np.hanning(n))) ** 2; f = np.fft.rfftfreq(n, 1 / fs); return (f * X).sum() / X.sum()
+def a_weight(f):
+    f2 = f * f; ra = 12194 ** 2 * f2 * f2 / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2)); return ra * 10 ** (2.0 / 20)
+def loud_a(x, fs):
+    n = len(x); X = np.fft.rfft(x); f = np.fft.rfftfreq(n, 1 / fs); p = (np.abs(X * a_weight(np.maximum(f, 1))) ** 2).sum() * 2 / n / n; return 10 * np.log10(max(p, 1e-30))
+def rms_db(x): return 20 * np.log10(max(np.sqrt(np.mean(x * x)), 1e-15))
+def cents(f, ref): return 1200 * np.log2(f / ref)

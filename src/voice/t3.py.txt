@@ -1,0 +1,27 @@
+import sys, json; sys.path.insert(0, ".")
+import numpy as np, an
+from scipy import signal
+fs = 48000; P = "./out/"
+print("== 농현: 음높이가 보낸 값을 따라가는지 (맞춘 늦음, 남은 차이, 폭)")
+for base, hz in [(64, 4), (45, 4), (76, 6)]:
+    x = an.load(P + f"nong_{base}.f32"); f0 = 440 * 2 ** ((base - 69) / 12); fi = an.inst_f(x, fs, f0, 0.22); t = np.arange(len(x)) / fs; c = 1200 * np.log2(np.maximum(fi, 1) / f0); sel = (t > 1.0) & (t < 2.8); best = None
+    for lag in np.arange(0, 0.06, 0.001):
+        tgt = 150 * np.sin(2 * np.pi * hz * (t - 0.5 - lag)); e = c[sel] - tgt[sel]; r = np.sqrt(np.mean(e * e))
+        if best is None or r < best[0]: best = (r, lag, e)
+    cs = signal.sosfiltfilt(signal.butter(2, 30, fs=fs, output="sos"), c); print(f"  midi {base} {hz}Hz: lag {best[1]*1000:.0f}ms  rms err {best[0]:.1f}c  max err {np.abs(best[2]).max():.1f}c  depth +{cs[sel].max():.1f}/{cs[sel].min():.1f}c (target ±150)")
+print("== 활 바꾸기: 바꾸는 순간 앞뒤의 크기와 가장 큰 튐")
+for m in [43, 60, 72]:
+    x = an.load(P + f"bow_{m}.f32"); env = np.sqrt(signal.sosfiltfilt(signal.butter(2, 25, fs=fs, output="sos"), x * x).clip(0)); d = np.abs(np.diff(x)); t = np.arange(len(x)) / fs
+    def seg(a, b): return (t[:-1] > a) & (t[:-1] < b)
+    steady = d[seg(0.7, 1.1)].max(); ch = d[seg(1.2, 1.5)].max(); mn = env[(t > 1.2) & (t < 1.45)].min(); st = env[(t > 0.7) & (t < 1.1)].mean()
+    rec = t[(t > 1.3) & (env > 0.8 * st)][0] - 1.2 if np.any((t > 1.3) & (env > 0.8 * st)) else float("nan")
+    print(f"  midi {m}: steady rms {20*np.log10(st):.1f}dB  dip to {20*np.log10(mn/st):.1f}dB  back to 80% after {rec*1000:.0f}ms  max step at change {ch:.4f} vs steady {steady:.4f}")
+print("== 음계: 음마다의 음높이(센트)와 크기")
+x = an.load(P + "scale.f32"); SC = [60, 62, 64, 65, 67, 69, 71, 72]
+for i, m in enumerate(SC):
+    a, b = i * 0.45 + 0.2, i * 0.45 + 0.38; f0 = 440 * 2 ** ((m - 69) / 12); f = an.f0_est(x, fs, f0, a, b); print(f"  {m}: {an.cents(f, f0):+.1f}c  rms {an.rms_db(x[int(a*fs):int(b*fs)]):.1f}dB", end="")
+print(); d = np.abs(np.diff(x)); print("  max sample step %.4f, peak %.3f" % (d.max(), np.abs(x).max()))
+print("== 세기 0.3, 0.6: 음높이, 배음 대 잡음, 크기")
+for g in [3, 6]:
+    for m in [43, 52, 60, 69, 79]:
+        x = an.load(P + f"g{g}_{m}.f32"); f0 = 440 * 2 ** ((m - 69) / 12); seg = x[int(1.0 * fs):int(1.9 * fs)]; f = an.f0_est(x, fs, f0, 1.0, 1.9); print(f"  g0.{g} midi {m}: {an.cents(f, f0):+.2f}c hnr {an.hnr(seg, fs, f):.1f} rms {an.rms_db(seg):.1f}")

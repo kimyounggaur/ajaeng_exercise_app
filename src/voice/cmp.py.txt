@@ -1,0 +1,26 @@
+import sys, os; sys.path.insert(0, ".")
+import numpy as np, feat
+np.seterr(all="ignore"); G = [("low G2-B3", range(43, 60)), ("mid C4-B4", range(60, 72)), ("high C5-G5", range(72, 80))]
+def table(name, loader, a=0.7, b=1.7):
+    for gn, rng in G:
+        F = []; A = []
+        for m in rng:
+            x = loader(m)
+            if x is None or np.abs(x).max() < 1e-4: continue
+            try: F.append(feat.features(x, 48000, 440 * 2 ** ((m - 69) / 12), a, b)); A.append(feat.attack(x, 48000))
+            except Exception as e: print("skip", name, m, e)
+        if not F: continue
+        md = lambda k: np.nanmedian([f[k] for f in F]); B = np.nanmedian([f["bands"] for f in F], 0); L = np.nanmedian([f["level"] for f in F], 0)
+        print(f"{name:18s} {gn:10s} n{len(F):2d} HNR {md('hnr'):5.1f} | HNR by band " + " ".join(f"{v:5.1f}" for v in B) + " | level by band " + " ".join(f"{v:6.1f}" for v in L) + f" | cen {md('cen'):5.0f} | AM slow {md('am_slow'):.2f} fast {md('am_fast'):.2f} dB | FM slow {md('fm_slow'):4.1f} fast {md('fm_fast'):4.1f} c | attack {np.nanmedian(A):4.0f}ms")
+def ref(bank, ins):
+    def f(m):
+        p = f"wav/{bank}_{ins}_{m}.f32"; return np.fromfile(p, dtype=np.float32).astype(np.float64) if os.path.exists(p) else None
+    return f
+def mine(prefix):
+    def f(m):
+        p = f"./out/{prefix}_{m}.f32"; return np.fromfile(p, dtype=np.float32).astype(np.float64) if os.path.exists(p) else None
+    return f
+if __name__ == "__main__":
+    for bank in ["Fl", "Mu"]:
+        for ins in ["cello", "viola", "fiddle"]: table(f"{bank} {ins}", ref(bank, ins))
+    table("ajaeng new", mine("full"))

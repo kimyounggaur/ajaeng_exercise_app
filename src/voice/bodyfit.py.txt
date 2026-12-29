@@ -1,0 +1,17 @@
+"""울림통 공명의 자리와 부호를 무작위로 여러 번 뽑아, 깊은 골과 높은 봉우리가 없는 조합을 고른다"""
+import sys, json; sys.path.insert(0, ".")
+import numpy as np
+from body import body_resp
+rng = np.random.default_rng(7); best = None
+f_eval = None
+def target(f):  # 고르게, 1~1.6kHz에서 조금 솟고(콧소리), 4kHz 위로는 내려간다
+    t = np.zeros_like(f); t += 2.0 * np.exp(-0.5 * (np.log2(f / 1250) / 0.45) ** 2); t += np.where(f > 4000, -12 * np.log2(f / 4000), 0); t += np.where(f < 95, -10 * np.log2(95 / f), 0); return t
+for trial in range(4000):
+    n = 20; base = 96 * (4600 / 96) ** (np.arange(n) / (n - 1)); fm = base * 2 ** (rng.uniform(-0.09, 0.09, n)); q = np.interp(np.log2(fm), np.log2([96, 400, 1200, 4600]), [7, 9, 7.5, 5]) * rng.uniform(0.85, 1.2, n)
+    g = rng.uniform(0.7, 1.0, n) * np.where(np.arange(n) % 2 == 0, 1, -1) * np.interp(np.log2(fm), np.log2([96, 1000, 4600]), [1.0, 1.0, 0.55])
+    flip = rng.random(n) < 0.12; g = np.where(flip, -g, g)
+    modes = [[float(a), float(b), float(c)] for a, b, c in zip(fm, q, g)]; f, H = body_resp(modes, direct=0.2, lp=(6500, 0.6), pres=0); sel = (f > 90) & (f < 6000); d = H[sel] - target(f[sel]); d -= np.median(d)
+    cost = d.max() - d.min() + 2 * d.std()
+    if best is None or cost < best[0]: best = (cost, modes, d.max(), d.min(), d.std())
+print("cost %.2f  peak %+.1f  dip %+.1f  std %.2f" % (best[0], best[2], best[3], best[4]))
+print(json.dumps([[round(a), round(b, 1), round(c, 2)] for a, b, c in best[1]]))

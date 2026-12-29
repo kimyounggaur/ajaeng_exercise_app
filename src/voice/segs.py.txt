@@ -1,0 +1,10 @@
+import json, sys
+T = json.load(open("./out/traces.json"))
+for name, v in T.items():
+    seg = []
+    for i, (m, g, d, k) in enumerate(v):
+        key = (k, d, g > 0.001)
+        if seg and seg[-1][0] == key: seg[-1][2] = i; seg[-1][3] = max(seg[-1][3], g)
+        else: seg.append([key, i, i, g])
+    on = [(a / 60, (b + 1) / 60, k, d, gm) for (k, d, o), a, b, gm in seg if o]; short = [s for s in on if s[1] - s[0] < 0.3]
+    print(name, "sounding:", " ".join(f"[{a:.2f}-{b:.2f} s{k}{'+' if d > 0 else '-'} g{gm:.2f}]" for a, b, k, d, gm in on), "| short pieces:", len(short))

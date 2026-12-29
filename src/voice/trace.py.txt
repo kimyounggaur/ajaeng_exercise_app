@@ -1,0 +1,49 @@
+"""앱의 3D 모듈(aj_player.js)을 화면 없이 1/60초씩 돌려, 앱이 소리 모듈에 보내는 값(음높이, 세기, 활의 방향, 줄)을 받아 적는다. 같은 값으로 예전 소리도 만든다"""
+import sys, json, base64
+from playwright.sync_api import sync_playwright
+url = sys.argv[1]; OUT = "./out/"
+JS = r"""
+async (scenes) => {
+  const { loadAjaeng } = await import('./js/aj_player.js');
+  const r = await fetch('data/player.txt'), bin = Uint8Array.from(atob(await r.text()), (c) => c.charCodeAt(0));
+  const buf = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const out = {};
+  for (const [name, list] of Object.entries(scenes)) {
+    const p = await loadAjaeng(buf.slice(0), { soft: false, shadow: false }), T = [], dt = 1 / 60; let t = 0;
+    let want = 0; const rec = (quiet) => { T.push([+p.midi.toFixed(4), quiet || p.contact !== want ? 0 : +p.gain.toFixed(4), p.state.v < 0 ? -1 : 1, p.contact]); t += dt; };   // 앱(app.js)과 같이, 켜려는 줄에 활이 닿아 있을 때만 소리를 낸다
+    for (const it of list) {
+      let done = false; want = p.notes.get(it.note).string; p.sequence([{ note: it.note, ornament: it.kind || '', beats: it.sec }], { beat: 1, soon: !!it.soon, onEnd: () => (done = true) });
+      let guard = 0; while (!done && guard++ < 60 * 12) { p.tick(dt); rec(false); }
+      for (let i = 0; i < Math.round((it.gap ?? 0.25) * 60); i++) { p.tick(dt); rec(false); }
+    }
+    for (let i = 0; i < 90; i++) { p.tick(dt); rec(false); }
+    out[name] = T; p.dispose?.();
+  }
+  return out;
+}
+"""
+OLD = r"""
+async ([T, fs]) => {
+  const n = Math.ceil((T.length / 60 + 0.3) * fs), c = new OfflineAudioContext(1, n, fs), N = 24, re = new Float32Array(N), im = new Float32Array(N); for (let i = 1; i < N; i++) im[i] = (1 / i ** 0.95) * (i % 5 === 0 ? 0.45 : 1) * (i === 1 ? 0.8 : 1);
+  const o = c.createOscillator(); o.setPeriodicWave(c.createPeriodicWave(re, im)); const g = c.createGain(); g.gain.value = 0; const body = [[210, 2.2, 5], [480, 1.8, 4], [1250, 1.6, 3]].map(([f, q, d]) => { const b = c.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = f; b.Q.value = q; b.gain.value = d; return b; }), low = c.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 2300; low.Q.value = 0.5;
+  const buf = c.createBuffer(1, fs * 2, fs), x = buf.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2600; hp.Q.value = 0.6; const ng = c.createGain(); ng.gain.value = 0.035;
+  o.connect(body[0]).connect(body[1]).connect(body[2]).connect(low).connect(g); s.connect(hp).connect(ng).connect(g); const m = c.createGain(); m.gain.value = 0.16; g.connect(m).connect(c.destination); o.start(); s.start();
+  let was = 0; T.forEach(([midi, gain], i) => { const t = i / 60, f = 440 * 2 ** ((midi - 69) / 12); if (was <= 0.005 || gain <= 0.005) o.frequency.setValueAtTime(f, t); else o.frequency.setTargetAtTime(f, t, 0.012); g.gain.setTargetAtTime(gain, t, 0.05); was = gain; });
+  const r = await c.startRendering(), d = r.getChannelData(0), b = new Uint8Array(d.buffer, d.byteOffset, d.byteLength); let bin = ''; for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return btoa(bin);
+}
+"""
+SC = {
+  "one": [dict(note="미4", sec=2.4), dict(note="솔2", sec=2.4), dict(note="도5", sec=2.4)],
+  "orn": [dict(note="미4", kind="농현", sec=3.6), dict(note="라4", kind="추성", sec=3.6), dict(note="레5", kind="퇴성", sec=3.6)],
+  "scale": [dict(note=n, sec=1.6, gap=0.05) for n in ["도4", "레4", "미4", "파4", "솔4", "라4", "시4", "도5"]],
+  "lesson": [d for n in ["도4", "레4", "미4", "솔4"] for d in (dict(note=n, sec=2, gap=0.6), dict(note=n, sec=1.4, soon=True, gap=0))],
+  "low": [dict(note=n, sec=1.6, gap=0.05) for n in ["솔2", "라2", "시2", "도3", "레3", "미3", "파3", "솔3"]],
+}
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox", "--disable-webgl", "--disable-gpu"]); pg = b.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)[:300])); pg.goto(url, wait_until="load"); pg.wait_for_timeout(1500)
+    T = pg.evaluate(JS, SC); json.dump(T, open(OUT + "traces.json", "w"))
+    for k, v in T.items():
+        keys = sorted(set(x[3] for x in v)); dirs = sum(1 for a, c in zip(v, v[1:]) if a[2] != c[2]); print(k, "frames", len(v), "sec %.1f" % (len(v) / 60), "strings", keys, "direction changes", dirs, "gain max", max(x[1] for x in v), "midi %.2f..%.2f" % (min(x[0] for x in v), max(x[0] for x in v)))
+        raw = base64.b64decode(pg.evaluate(OLD, [v, 48000])); open(OUT + f"old_{k}.f32", "wb").write(raw)
+    print("errors", errs); b.close()

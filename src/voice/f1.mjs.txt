@@ -1,0 +1,5 @@
+// 완성된 소리(줄 + 울림통 + 방)를 음마다 만든다
+import { load, NOTES, full, save } from "./lab.mjs"; const A = load(), fs = +(process.argv[3] || 48000), opt = JSON.parse(process.argv[2] || "{}");
+const t0 = Date.now(); let sec = 0;
+for (const n of NOTES) { const r = full(A, fs, (t) => ({ midi: n.midi, gain: t < 2.0 ? 0.9 : 0, key: n.key }), 3.2, opt); const m = new Float32Array(r.L.length); for (let i = 0; i < m.length; i++) m[i] = 0.5 * (r.L[i] + r.R[i]); save(`out/full_${n.midi}.f32`, m); sec += 3.2; }
+console.error(`rendered ${sec}s in ${(Date.now() - t0) / 1000}s`);

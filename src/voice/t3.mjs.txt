@@ -1,0 +1,12 @@
+// 움직임 시험: 농현, 활 바꾸기, 음계. 화면이 1초에 60번 값을 보내는 것처럼 만든다
+import { load, full, save } from "./lab.mjs"; const A = load(), fs = 48000, opt = JSON.parse(process.argv[2] || "{}"), rate = +(process.argv[3] || 60);
+const mono = (r) => { const m = new Float32Array(r.L.length); for (let i = 0; i < m.length; i++) m[i] = 0.5 * (r.L[i] + r.R[i]); return m; };
+// 농현: 0.5초 뒤부터 1초에 4번, 위아래 1.5반음
+for (const [key, base, hz] of [[6, 64, 4], [1, 45, 4], [8, 76, 6]]) save(`out/nong_${base}.f32`, mono(full(A, fs, (t) => ({ midi: base + (t > 0.5 ? 1.5 * Math.sin(2 * Math.PI * hz * (t - 0.5)) : 0), gain: t < 3 ? 1 : 0, key }), 3.6, opt, rate)));
+// 활 바꾸기: 앱의 모듈처럼 활의 빠르기가 1.6m/s²로 바뀐다(0.075 → −0.075m/s). 세기 = |v|/0.05
+const bow = (t) => { let v = 0; const T = [[0, 0.075], [1.2, -0.075], [2.4, 0.075], [3.4, 0]]; let cur = 0, tt = 0; for (let i = 0; i < T.length; i++) { const [t0, tgt] = T[i], t1 = i + 1 < T.length ? T[i + 1][0] : 1e9; if (t < t0) break; const dt = Math.min(t, t1) - t0, d = tgt - cur, s = Math.sign(d) * Math.min(Math.abs(d), 1.6 * dt); cur += s; } return cur; };
+for (const [key, midi] of [[1, 43], [5, 60], [8, 72]]) save(`out/bow_${midi}.f32`, mono(full(A, fs, (t) => { const v = bow(t); return { midi, gain: Math.min(1, Math.abs(v) / 0.05), dir: v < 0 ? -1 : 1, key }; }, 4.4, opt, rate)));
+// 음계: 0.45초마다 다음 음(줄이 바뀐다), 음 사이에 0.05초 쉼
+const SC = [[5, 60], [6, 62], [6, 64], [6, 65], [7, 67], [7, 69], [7, 71], [8, 72]]; save("out/scale.f32", mono(full(A, fs, (t) => { const i = Math.min(SC.length - 1, Math.floor(t / 0.45)), u = t - i * 0.45; return { midi: SC[i][1], gain: t < SC.length * 0.45 && u < 0.4 ? 0.9 : 0, key: SC[i][0] }; }, 5, opt, rate)));
+// 세기: 0.3, 0.6
+for (const g of [0.3, 0.6]) for (const [key, midi] of [[1, 43], [3, 52], [5, 60], [7, 69], [8, 79]]) save(`out/g${g * 10}_${midi}.f32`, mono(full(A, fs, (t) => ({ midi, gain: t < 2 ? g : 0, key }), 2.4, opt, rate)));

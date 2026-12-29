@@ -1,0 +1,22 @@
+import sys; sys.path.insert(0, ".")
+import numpy as np, an
+from scipy import signal
+fs = 48000; P = "./out/"
+def track(x, f0, t0, t1, hop=0.004, win=0.028, span=0.14):
+    """배음 여러 개를 한꺼번에 써서 음높이를 잰다(기음 하나의 세기가 약해져도 흔들리지 않는다): 짧은 창마다 자기상관의 봉우리"""
+    out = []; n = int(win * fs); y = signal.sosfiltfilt(signal.butter(4, [f0 * 0.6, min(4000, f0 * 12)], btype="band", fs=fs, output="sos"), x)
+    for t in np.arange(t0, t1, hop):
+        a = int(t * fs) - n; seg = y[a:a + 2 * n]; lo, hi = int(fs / (f0 * 2 ** span)), int(fs / (f0 * 2 ** -span)) + 2
+        w = np.hanning(n); best = []
+        for L in range(lo, hi):
+            c = int(n - L / 2 - n / 2); u = seg[c:c + n]; v = seg[c + L:c + L + n]; best.append((w * u * v).sum() / np.sqrt((w * u * u).sum() * (w * v * v).sum()))
+        best = np.array(best); k = int(best.argmax()); k = min(max(k, 1), len(best) - 2); d = 0.5 * (best[k - 1] - best[k + 1]) / (best[k - 1] - 2 * best[k] + best[k + 1]); out.append((t, 1200 * np.log2(fs / (lo + k + d) / f0), best[k]))
+    return np.array(out)
+for base, hz in [(64, 4), (45, 4), (76, 6)]:
+    x = an.load(P + f"nong_{base}.f32"); f0 = 440 * 2 ** ((base - 69) / 12); r = track(x, f0, 1.0, 2.8); best = None
+    for lag in np.arange(0, 0.08, 0.001):
+        e = r[:, 1] - 150 * np.sin(2 * np.pi * hz * (r[:, 0] - 0.5 - lag)); q = np.sqrt(np.mean(e * e))
+        if best is None or q < best[0]: best = (q, lag, e)
+    fi = an.inst_f(x, fs, f0, 0.22); c = 1200 * np.log2(np.maximum(fi, 1) / f0); t = np.arange(len(x)) / fs; e2 = c - 150 * np.sin(2 * np.pi * hz * (t - 0.5 - best[1])); s = (t > 1) & (t < 2.8); i = np.argmax(np.abs(np.where(s, e2, 0)))
+    y = signal.sosfiltfilt(signal.butter(4, [f0 * 0.78, f0 * 1.22], btype="band", fs=fs, output="sos"), x); env = np.abs(signal.hilbert(y))
+    print(f"midi {base}: 여러 배음으로 잰 음높이: lag {best[1]*1000:.0f}ms rms {best[0]:.1f}c max {np.abs(best[2]).max():.1f}c 폭 +{r[:,1].max():.0f}/{r[:,1].min():.0f} 상관 최저 {r[:,2].min():.3f} | 기음만 쟀을 때 가장 튄 곳 {t[i]:.3f}s ({e2[i]:+.0f}c), 그때 기음의 세기 {20*np.log10(env[i]/np.median(env[s])):+.1f}dB(중앙값 대비)")

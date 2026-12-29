@@ -1,0 +1,9 @@
+// 합성 엔진을 Node에서 불러 소리를 만들고 float32 파일로 적는다. 분석은 an.py가 한다
+import fs from "node:fs"; import vm from "node:vm";
+export function load(file = new URL("./aj_voice_worklet.js", import.meta.url)) { globalThis.__AJ_LAB__ = {}; vm.runInThisContext(fs.readFileSync(file, "utf8")); return globalThis.__AJ_LAB__; }
+export const NOTES = (() => { const O = [43, 48, 50, 55, 60, 62, 67, 72], S = [[0, 1, 2, 3, 4], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5, 6, 7]], r = []; S.forEach((a, i) => a.forEach((s) => r.push({ key: i + 1, semis: s, midi: O[i] + s }))); return r; })();
+/** 줄 하나만(울림통과 방 없이) 만든다. ctl(t) → { midi, gain, dir } */
+export function rawString(A, fsI, key, ctl, dur, opt = {}) { const s = new A.AjString(fsI, { ...A.AJ_DEF, seed: 12345, ...opt }), n = Math.round(dur * fsI), out = new Float32Array(n), B = 256; let c = ctl(0); s.start(key, c.midi, c.dir ?? 1); for (let i = 0; i < n; i += B) { c = ctl(i / fsI); s.ctrl(c.midi, c.gain, c.dir ?? 1, B / fsI); s.run(out.subarray(i, Math.min(n, i + B)), Math.min(B, n - i), B / fsI); } return out; }
+/** 완성된 소리를 만든다. ctl(t) → { midi, gain, dir, key } */
+export function full(A, fs_, ctl, dur, opt = {}, rate = 60) { const s = new A.AjaengSynth(fs_, { seed: 12345, ...opt }), n = Math.round(dur * fs_), L = new Float32Array(n), R = new Float32Array(n), B = 128; let next = 0; for (let i = 0; i + B <= n; i += B) { const t = i / fs_; if (t >= next) { const c = ctl(t); s.set(c.midi, c.gain, c.dir ?? 1, c.key ?? 0); next += 1 / rate; } s.process(L.subarray(i, i + B), R.subarray(i, i + B), B); } return { L, R, synth: s }; }
+export const save = (name, x) => fs.writeFileSync(name, Buffer.from(x.buffer, x.byteOffset, x.byteLength));
