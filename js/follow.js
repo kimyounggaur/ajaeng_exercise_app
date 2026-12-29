@@ -14,7 +14,8 @@ export const SCALES = [
 ];
 const SEC = { show: 2, right: 1.4, showPlay: 2.4, turn: 3.2 }, WAIT = 5000;      // 한 음의 길이(초), 답이 없을 때 자리를 알려 주기까지(1/1000초)
 /** 음 이름에 맞는 조사. 이름이 숫자로 끝나므로 숫자를 읽은 소리를 따른다: 3(삼)만 받침이 있다 */
-const and = (n, a, b) => n.name + (n.oct === 3 ? a : b), eun = (n) => and(n, "은", "는"), eul = (n) => and(n, "을", "를"), dep = (n) => `${Math.round(n.depth / 5) * 5 / 10}cm쯤`;   // 깊이는 0.5cm 단위로 적는다 (2026-12-27)
+export const cmDepth = (mm) => `${Math.round(mm / 5) * 5 / 10}cm쯤`;   // 깊이는 0.5cm 단위로 적는다 (2026-12-27)
+const and = (n, a, b) => n.name + (n.oct === 3 ? a : b), eun = (n) => and(n, "은", "는"), eul = (n) => and(n, "을", "를"), dep = (n) => cmDepth(n.depth);
 const how = (n) => (n.semis ? `${n.string}번 줄을 ${dep(n)} 누릅니다` : `${n.string}번 줄을 누르지 않고 켭니다`), spot = (n) => (n.semis ? `${n.string}번 줄을 ${dep(n)} 누른 음` : `${n.string}번 줄을 누르지 않은 음`);
 
 export class Follow {
@@ -32,7 +33,10 @@ export class Follow {
   choose(way) { this.way = way; this.#idle(); this.change(); }
   /** only: 그 음들만 다시 한다 */
   start(id, up = true, only = null) {
-    this.scale = SCALES.find((s) => s.id === id); this.up = up; this.part = !!only; const a = this.scale.ids.map((x) => this.byId.get(x)); this.list = only ?? (up ? a : a.reverse()); this.marks = this.list.map(() => 0); this.i = 0; this.#show("잘 듣고 따라 하세요. ");
+    const scale = SCALES.find((s) => s.id === id); if (!scale) return;
+    const a = scale.ids.map((x) => this.byId.get(x)), list = only ?? (up ? a : a.reverse());
+    if (!list.length) { this.#idle(); this.change(); return; }
+    this.scale = scale; this.up = up; this.part = !!only; this.list = list; this.marks = this.list.map(() => 0); this.i = 0; this.#show("잘 듣고 따라 하세요. ");
   }
   #show(lead = "") {
     clearTimeout(this.timer); const n = this.note, touch = this.way === "touch"; this.phase = "show"; this.hint = false; this.bad = null; this.say = `${lead}${eun(n)} ${how(n)}.`;
@@ -46,7 +50,7 @@ export class Follow {
   /** 누른 음. n이 없거나 낼 수 없는 음이어도 된다 */
   press(n, name = n?.name) {
     if (!this.running || this.way !== "touch") return; const want = this.want;
-    if (n === want && !(this.phase === "right" && want === this.note)) { const ahead = this.phase === "right"; if (ahead) this.i++; this.#right(ahead); }
+    if (n === want && !(this.phase === "right" && this.i + 1 >= this.list.length)) { const ahead = this.phase === "right"; if (ahead) this.i++; this.#right(ahead); }
     else if (this.phase === "ask") { this.marks[this.i]++; this.bad = n ?? null; this.hint = true; clearTimeout(this.timer); this.say = compare(n, want, name); this.change(); }
     else if (this.phase === "show") { this.say = `먼저 들어 보세요. 지금은 ${want.name} 차례입니다.`; this.change(); }
   }
@@ -56,7 +60,7 @@ export class Follow {
     const { all, ok, miss } = this.result, back = this.up ? "내려오며" : "올라가며"; this.phase = "end"; if (!this.part) this.finished.add(this.scale.id);
     this.say = this.way === "play" ? `${all}음을 모두 들려드렸습니다. ${this.part ? "처음부터" : `이번에는 ${back}`} 켜 보세요.` : miss.length ? `다시 볼 음은 ${miss.map((n) => n.name).join(", ")}입니다. '틀린 음만'을 눌러 한 번 더 해 보세요.` : this.part ? "틀린 음을 모두 맞혔습니다. 처음부터 다시 해 보세요." : `이번에는 ${back} 해 보세요. 들려주기 전에 먼저 눌러도 됩니다.`; this.change();
   }
-  again() { if (this.running) this.#show(); }
+  again() { if (this.phase === "show" || this.phase === "ask") this.#show(); }
   pause() { if (!this.running) return; if (this.phase === "pause") { this.#show(); return; } clearTimeout(this.timer); this.stop(); this.phase = "pause"; this.say = `멈췄습니다. '이어서 하기'를 누르면 ${this.note.name}부터 다시 들려줍니다.`; this.change(); }
   /** 끝난 뒤의 단추: turn 거꾸로, full 처음부터, redo 다시, miss 틀린 음만 */
   after(act) { const s = this.scale.id; if (act === "turn") this.start(s, !this.up); else if (act === "full") this.start(s, this.up); else if (act === "miss") this.start(s, this.up, this.result.miss); else this.start(s, this.up, this.part ? this.list : null); }

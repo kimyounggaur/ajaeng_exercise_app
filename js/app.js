@@ -5,54 +5,73 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { loadAjaeng } from "./aj_player.js";
 import { Voice } from "./voice.js";
-import { Follow, SCALES } from "./follow.js";
+import { Follow, SCALES, cmDepth } from "./follow.js";
 
 const $ = (i) => document.getElementById(i), all = (q) => document.querySelectorAll(q), D = JSON.parse($("data").textContent), N = D.notes, still = matchMedia("(prefers-reduced-motion: reduce)").matches, clamp = THREE.MathUtils.clamp;
-const cmDepth = (mm) => `${Math.round(mm / 5) * 5 / 10}cm쯤`;   // 깊이는 0.5cm 단위로 적는다 (2026-12-27)
 const SOL = ["도", "레", "미", "파", "솔", "라", "시"], RANGE = { 2: "가장 낮은", 3: "더 낮은", 4: "낮은", 5: "높은" }, find = (oct, digit, sharp) => N.find((n) => n.oct === oct && n.digit === digit && n.sharp === sharp);
 const state = { tab: "free", oct: 4, sharp: false, note: find(4, 3, false), kind: "", view: "왼손", sound: true, seen: "", ready: false, mm: -1, quiet: false, rate: 1 };
 
 // ---- 3D
 let renderer; try { renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true, alpha: true }); } catch (e) { $("stage").classList.add("no3d"); $("wait").remove(); $("views").textContent = "3D를 열 수 없어 그림으로 보여 줍니다"; }
-const box = $("stage"), canvas = $("gl"), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1.2, 0.03, 12), ctl = new OrbitControls(cam, canvas), voice = new Voice(), UP = new THREE.Vector3(0, 1, 0), sun = new THREE.DirectionalLight(0xfff4ea, 2.35), rim = new THREE.DirectionalLight(0xe9f1ff, 0.7);
-let player = null, fly = null, dirty = true, last = 0;
+const box = $("stage"), canvas = $("gl"), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1.2, 0.03, 12), ctl = new OrbitControls(cam, canvas), voice = new Voice(), UP = new THREE.Vector3(0, 1, 0), tmpE = new THREE.Vector3(), sun = new THREE.DirectionalLight(0xfff4ea, 2.35), rim = new THREE.DirectionalLight(0xe9f1ff, 0.7);
+let player = null, fly = null, dirty = true, last = 0, userMoved = false, wasHidden = false, gaugeNote = null;
 ctl.enableDamping = true; ctl.dampingFactor = 0.08; ctl.minDistance = 0.1; ctl.maxDistance = 4.5; ctl.maxPolarAngle = 1.75; ctl.enableZoom = false; ctl.enablePan = false;
-canvas.addEventListener("pointerdown", () => { ctl.enableZoom = true; fly = null; }); canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") ctl.enableZoom = false; });
+canvas.addEventListener("pointerdown", () => { ctl.enableZoom = true; fly = null; userMoved = true; }); canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") ctl.enableZoom = false; });
+function fallback2d(msg) {
+  if (player) { player.stop(); player = null; }
+  renderer = null; state.ready = false; state.kind = "";
+  $("stage").classList.add("no3d"); $("wait")?.remove(); $("views").textContent = msg; poster(state.note);
+  if (state.tab === "lesson" && F.running) { if (F.way === "play" && F.phase !== "pause") F.pause(); else if (F.phase === "show") F.again(); }
+  paint();
+}
 if (renderer) {
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true;
   const s = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer), panel = (w, h, color, power, at) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide })); m.position.set(...at); m.lookAt(0, 0, 0); s.add(m); };
   s.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xdfe6ec).multiplyScalar(0.36), side: THREE.BackSide }))); panel(7, 7, 0xfffaf5, 5, [6, 6, -6]); panel(3, 8, 0xf1efec, 2, [-8, 3, -1]); panel(8, 3, 0xffffff, 1.6, [0, 9, 3]); panel(16, 16, 0x8d8a88, 0.5, [0, -9, 0]);
   scene.environment = pm.fromScene(s, 0.02).texture; scene.environmentIntensity = 0.78; pm.dispose();
-  sun.castShadow = true; sun.shadow.mapSize.setScalar(2048); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.0012; sun.shadow.radius = 4; rim.position.set(-0.8, 1.2, 1.6); scene.add(sun, sun.target, rim);
+  s.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  sun.castShadow = true; sun.shadow.mapSize.setScalar(matchMedia("(pointer: coarse)").matches ? 1024 : 2048); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.0012; sun.shadow.radius = 4; rim.position.set(-0.8, 1.2, 1.6); scene.add(sun, sun.target, rim);
+  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fallback2d("3D 화면이 중단되어 그림으로 보여 줍니다"); });
 }
 // 이 페이지에는 GLB를 그대로 올릴 수 없어, 압축한 글자 파일로 싸 두었다가 원래 파일로 되돌려 연다
 async function load() {
-  const r = await fetch("data/player.txt"), rd = r.body.getReader(), parts = []; let got = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; $("bar").style.width = Math.min(1, got / D.bytes) * 100 + "%"; $("pct").textContent = `손과 악기를 불러오는 중 ${(got / 1e6).toFixed(1)} / ${(D.bytes / 1e6).toFixed(1)}MB`; }
-  const bin = Uint8Array.from(atob(await new Blob(parts).text()), (c) => c.charCodeAt(0)); return loadAjaeng(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+  const r = await fetch("data/player.txt"); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (typeof DecompressionStream !== "function") throw new Error("DecompressionStream unavailable");
+  let b64;
+  if (r.body) {
+    const rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; $("bar").style.width = Math.min(1, got / D.bytes) * 100 + "%"; $("pct").textContent = `손과 악기를 불러오는 중 ${(got / 1e6).toFixed(1)} / ${(D.bytes / 1e6).toFixed(1)}MB`; }
+    b64 = await new Blob(parts).text();
+  } else b64 = await r.text();
+  let bin;
+  if (typeof Uint8Array.fromBase64 === "function") bin = Uint8Array.fromBase64(b64);
+  else { const raw = atob(b64); bin = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i); }
+  return loadAjaeng(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
 }
 function look(now = still) {
-  if (!player) return; const g = player.view(state.view, cam); dirty = true;
+  if (!player) return; const g = player.view(state.view, cam); userMoved = false; dirty = true;
   if (now) { ctl.target.copy(g.target); cam.position.copy(g.position); fly = null; } else fly = { a: ctl.target.clone(), e: cam.position.clone(), g, t: 0 };
 }
 function draw(dt, must) {
+  if (!renderer) return;
   if (fly) { fly.t = Math.min(1, fly.t + dt / 0.7); const u = 1 - (1 - fly.t) ** 3; ctl.target.lerpVectors(fly.a, fly.g.target, u); cam.position.lerpVectors(fly.e, fly.g.position, u); if (fly.t >= 1) fly = null; must = true; }
-  if (!ctl.update() && !must) return; const R = cam.position.distanceTo(ctl.target), e = cam.position.clone().sub(ctl.target).setY(0).normalize().applyAxisAngle(UP, 0.72), r = clamp(R * 0.42, 0.16, 1.1), c = sun.shadow.camera; sun.target.position.copy(ctl.target); sun.position.copy(ctl.target).addScaledVector(e, 1.15).addScaledVector(UP, 1.55);
+  if (!ctl.update() && !must) return; const R = cam.position.distanceTo(ctl.target), e = tmpE.copy(cam.position).sub(ctl.target).setY(0).normalize().applyAxisAngle(UP, 0.72), r = clamp(R * 0.42, 0.16, 1.1), c = sun.shadow.camera; sun.target.position.copy(ctl.target); sun.position.copy(ctl.target).addScaledVector(e, 1.15).addScaledVector(UP, 1.55);
   if (Math.abs(c.right - r) > r * 0.12) { c.left = c.bottom = -r; c.right = c.top = r; c.near = 0.2; c.far = 4; c.updateProjectionMatrix(); }
   px.value = (1.2 * renderer.getPixelRatio() * 2) / (cam.projectionMatrix.elements[5] * renderer.getDrawingBufferSize(buf).y); renderer.render(scene, cam);
 }
-function size() { if (!renderer) return; const w = box.clientWidth, h = box.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
+function size() { if (!renderer) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
 function frame(t) {
-  requestAnimationFrame(frame); const dt = Math.min(1, (t - last) / 1000); last = t; if (document.hidden || !player) return; const moved = player.tick(dt * state.rate); tone ? voice.set(tone.midi, tone.gain) : voice.set(player.midi, state.quiet ? 0 : player.gain);
-  const mm = player.state.k === state.note.string ? player.state.h * 1000 : 0; if (Math.abs(mm - state.mm) > 0.05) { state.mm = mm; $("knob").setAttribute("cy", GY(mm).toFixed(1)); $("fill").setAttribute("y2", GY(mm).toFixed(1)); }      // 깊이 자는 지금 누르는 깊이를 따라간다
-  paintPress(); if (player.name !== state.seen) { state.seen = player.name; if (state.view === "왼손") look(); }                                                // 왼손 화면은 손이 옮겨 간 줄을 따라간다
+  requestAnimationFrame(frame); if (document.hidden || !player || !renderer) { wasHidden = true; last = t; return; }
+  const dt = wasHidden ? 0 : Math.min(1, (t - last) / 1000); wasHidden = false; last = t; const moved = player.tick(dt * state.rate); tone ? voice.set(tone.midi, tone.gain) : voice.set(player.midi, state.quiet ? 0 : player.gain);
+  if (state.tab === "free") { const mm = player.state.k === state.note.string ? player.state.h * 1000 : 0; if (Math.abs(mm - state.mm) > 0.05) { state.mm = mm; $("knob")?.setAttribute("cy", GY(mm).toFixed(1)); $("fill")?.setAttribute("y2", GY(mm).toFixed(1)); } }      // 깊이 자는 지금 누르는 깊이를 따라간다
+  if (moved || dirty) paintPress(); if (player.name !== state.seen) { state.seen = player.name; if (state.view === "왼손") look(); }                                                // 왼손 화면은 손이 옮겨 간 줄을 따라간다
   const must = moved || dirty; dirty = false; draw(Math.min(dt, 0.1), must);
 }
 // 켜는 줄을 파랗고 굵게 덧그린다. 줄과 같은 뼈대와 떨림을 쓰고, 화면에서 늘 같은 굵기로 보이게 한다
 const px = { value: 0 }, buf = new THREE.Vector2(); let glow = [];
 function glows(p) {
+  const m = new THREE.MeshBasicMaterial({ color: 0x1c8dff, toneMapped: false }); m.onBeforeCompile = (sh) => { sh.uniforms.uPx = px; sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n uniform float uPx;").replace("#include <project_vertex>", "#include <project_vertex>\n mvPosition.xyz += normalize( transformedNormal ) * uPx * -mvPosition.z; gl_Position = projectionMatrix * mvPosition;"); }; m.customProgramCacheKey = () => "ajaeng-glow-1";
   return p.strings.map((s) => {
-    const m = new THREE.MeshBasicMaterial({ color: 0x1c8dff, toneMapped: false }); m.onBeforeCompile = (sh) => { sh.uniforms.uPx = px; sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n uniform float uPx;").replace("#include <project_vertex>", "#include <project_vertex>\n mvPosition.xyz += normalize( transformedNormal ) * uPx * -mvPosition.z; gl_Position = projectionMatrix * mvPosition;"); };
     const g = new THREE.SkinnedMesh(s.geometry, m); g.bind(s.skeleton, s.bindMatrix); g.morphTargetInfluences = s.morphTargetInfluences; g.frustumCulled = false; g.visible = false; g.position.copy(s.position); g.quaternion.copy(s.quaternion); g.scale.copy(s.scale); s.parent.add(g); return g;
   });
 }
@@ -66,15 +85,15 @@ function poster(n) { if (state.ready) return; const im = $("still"); im.src = `i
 let tid = 0, job = 0, tone = null;
 /** 음 하나에 활 한 번. sec: 소리의 길이(초), quiet: 소리 없이 움직임만, soon: 손이 이미 그 음에 있으면 바로 켠다, done: 끝났을 때(도중에 다른 음을 켜면 부르지 않는다) */
 function play(n, { kind = "", sec = kind ? 3.6 : 2.4, quiet = false, soon = false, done } = {}) {
-  const me = ++job, end = () => { if (me === job) done?.(); }; clearTimeout(tid); state.note = n; state.quiet = quiet; tone = null; if (state.sound && !voice.on) voice.toggle(); poster(n); light(n.string); dirty = true;
-  if (player && !still) { const here = player.name === n.name && !player.state.move; player.sequence([{ note: n.name, ornament: kind, beats: sec }], { beat: 1, onEnd: end }); if (soon && here) player.list.t = Math.max(player.list.t, -0.08); return; }
+  const me = ++job, end = () => { if (me === job) done?.(); }; clearTimeout(tid); state.note = n; state.quiet = quiet; tone = null; if (state.sound) { if (!voice.on) voice.toggle(); else voice.wake(); } poster(n); light(n.string); dirty = true;
+  if (player && !still) { player.sequence([{ note: n.name, ornament: kind, beats: sec }], { beat: 1, soon, onEnd: end }); return; }
   if (player) player.note(n.name, { now: true, bow: false });                      // 움직임을 줄인 기기에서는 자세만 바꾸고 소리를 낸다
   tone = { midi: n.midi, gain: quiet ? 0 : 0.9 }; voice.set(tone.midi, tone.gain); tid = setTimeout(() => { if (tone) tone.gain = 0; voice.set(n.midi, 0); tid = setTimeout(end, 250); }, sec * 1000);
 }
 function hush() { job++; clearTimeout(tid); tone = null; player?.stop(); voice.set(state.note.midi, 0); }
 /** 음역(2~5), 숫자(1~7), 반음인지. key는 받은 단축키의 이름 */
 function press(oct, digit, sharp, key) {
-  state.oct = oct; state.sharp = sharp; const n = find(oct, digit, sharp), name = `${RANGE[oct]} ${SOL[digit - 1]}${sharp ? "♯" : ""}`; let msg;
+  const n = find(oct, digit, sharp), name = `${RANGE[oct]} ${SOL[digit - 1]}${sharp ? "♯" : ""}`; if (!key || (n && n.state !== "out")) { state.oct = oct; state.sharp = sharp; } let msg;
   if (!n) msg = sharp && digit === 3 ? "미♯은 파와 같은 음입니다. 반음을 끄고 4번을 누르세요." : sharp && digit === 7 ? "시♯은 도와 같은 음입니다. 한 음역 위의 1번을 누르세요." : "아쟁의 가장 낮은 음은 솔2입니다. 이 음역에서는 5, 6, 7번을 누르세요.";
   else if (n.state === "out") msg = `${n.name}: 이 아쟁으로는 낼 수 없는 음입니다. 8번 줄을 ${cmDepth(n.need)} 눌러야 하는데, ${cmDepth(N.find((x) => x.id === "G5").depth)}인 솔5에서 이미 손이 앞판에 거의 닿습니다.`;
   else { const lost = state.kind && player && !player.can(n.name, state.kind) ? state.kind : ""; if (lost) state.kind = ""; play(n, { kind: state.kind }); msg = lost ? `이 음에서는 줄을 더 누를 여유가 없어 ${lost}을 할 수 없습니다. 그대로 켭니다.` : tell(n); }
@@ -101,13 +120,13 @@ function paintGauge(n) {
 function facts(n) { $("f-str").textContent = `${n.string}번`; $("f-dep").textContent = n.semis ? cmDepth(n.depth) : "얹기"; $("f-bow").textContent = `${Math.abs(Math.round(n.tilt))}° ${n.tilt > 0 ? "올림" : "내림"}`; }
 function paint() {
   const app = $("app"), free = state.tab === "free"; app.dataset.tab = state.tab; app.dataset.phase = free ? "" : F.phase; app.dataset.way = F.way; for (const b of all("#tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === state.tab);
-  for (const b of all("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view); $("sound").setAttribute("aria-pressed", state.sound); $("sound").textContent = state.sound ? "소리 켬" : "소리 끔"; awake(!free && F.way === "play" && F.running); if (!free) return paintLesson();
+  for (const b of all("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view); $("sound").setAttribute("aria-pressed", state.sound); $("sound").textContent = state.sound ? "소리 켬" : "소리 끔"; awake(!free && F.way === "play" && F.running && F.phase !== "pause"); if (!free) return paintLesson();
   const n = state.note; $("n-name").textContent = n.name; $("n-sub").textContent = `${RANGE[n.oct]} ${n.sol}${n.state === "new" ? " · 시험" : ""}`;
   facts(n);
   for (const b of all("#ranges button")) b.setAttribute("aria-checked", +b.dataset.oct === state.oct); $("sharp").setAttribute("aria-pressed", state.sharp);
   for (const b of all("#digits button")) { const d = +b.dataset.d, x = find(state.oct, d, state.sharp), name = SOL[d - 1] + (state.sharp ? "♯" : ""), kind = !x ? "none" : x.state; b.children[1].textContent = name; b.children[2].textContent = { none: "없음", out: "없음", new: "시험", have: "" }[kind]; b.dataset.kind = kind; b.setAttribute("aria-pressed", x === n); b.setAttribute("aria-label", `${d}번, ${RANGE[state.oct]} ${name}${kind === "none" || kind === "out" ? ", 낼 수 없는 음" : kind === "new" ? ", 시험 음" : ""}`); }
-  for (const b of all("#kinds button")) { b.setAttribute("aria-checked", b.dataset.kind === state.kind); b.setAttribute("aria-disabled", !!(player && b.dataset.kind && !player.can(n.name, b.dataset.kind))); }
-  for (const r of all("tr[data-id]")) r.classList.toggle("on", r.dataset.id === n.id); paintMap(n); paintGauge(n);
+  for (const b of all("#kinds button")) { b.setAttribute("aria-checked", b.dataset.kind === state.kind); b.setAttribute("aria-disabled", String(!!(b.dataset.kind && (!player || !player.can(n.name, b.dataset.kind))))); }
+  for (const r of all("tr[data-id]")) r.classList.toggle("on", r.dataset.id === n.id); paintMap(n); if (gaugeNote !== n) { gaugeNote = n; paintGauge(n); }
 }
 
 // ---- 음계 따라 하기. 판의 세로줄은 아쟁의 줄(왼쪽이 1번), 아래로 갈수록 깊이 누른 음이다
@@ -131,7 +150,7 @@ function paintLesson() {
   else { $("n-name").textContent = n.name; $("n-sub").textContent = NOW[p]; facts(n); }
   if (!player || p === "end") for (const c of cols) fill(c, p !== "end" && c.k === n.string ? place(n.semis, c.one) : null);
   for (const b of all("#board button")) {
-    const x = N.find((y) => y.id === b.dataset.note), i = F.list.indexOf(x), done = i >= 0 && (i < F.i || p === "end" || (p === "right" && i === F.i)), cur = i === F.i && F.running, c = b.classList; c.toggle("off", i < 0); c.toggle("done", done); c.toggle("miss", done && !!F.marks[i]); c.toggle("now", cur && ["show", "turn", "right"].includes(p)); c.toggle("hint", cur && F.hint); c.toggle("bad", F.bad === x); b.tabIndex = F.way === "touch" ? 0 : -1;
+    const x = N.find((y) => y.id === b.dataset.note), i = F.list.indexOf(x), off = F.running && i < 0, done = i >= 0 && (i < F.i || p === "end" || (p === "right" && i === F.i)), cur = i === F.i && F.running, c = b.classList; c.toggle("off", i < 0); c.toggle("done", done); c.toggle("miss", done && !!F.marks[i]); c.toggle("now", cur && ["show", "turn", "right"].includes(p)); c.toggle("hint", cur && F.hint); c.toggle("bad", F.bad === x); b.disabled = off; b.tabIndex = F.way === "touch" && !off ? 0 : -1;
     b.lastElementChild.textContent = !done || F.way === "play" ? "" : F.marks[i] ? "△" : "○"; b.setAttribute("aria-label", `${x.name}, ${x.string}번 줄${x.semis ? ` ${cmDepth(x.depth)}` : ", 누르지 않은 음"}${done ? (F.marks[i] ? ", 다시 볼 음" : ", 마친 음") : ""}`);
   }
   $("p-name").textContent = `${F.scale.name}${F.part ? " · 틀린 음" : F.up ? " · 올라가기" : " · 내려오기"}`; $("p-num").textContent = `${Math.min(F.i + 1, r.all)} / ${r.all}`; $("again").textContent = F.way === "touch" ? "다시 듣기" : p === "pause" ? "이어서 하기" : "잠깐 멈춤";
@@ -140,9 +159,19 @@ function paintLesson() {
 /** 악기로 켤 시간이 줄어드는 막대 */
 function countdown(sec) { $("left").getAnimations().forEach((a) => a.cancel()); if (sec && !still) $("left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: sec * 1000, easing: "linear" }); }
 /** 악기로 켜는 동안에는 화면을 누르지 않으므로 휴대폰 화면이 꺼지지 않게 부탁한다(되는 브라우저에서만) */
-let lock = null, wish = false;
-function awake(on) { if (on === wish) return; wish = on; if (on) navigator.wakeLock?.request("screen").then((l) => { if (wish) lock = l; else l.release(); }).catch(() => {}); else { lock?.release().catch(() => {}); lock = null; } }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && wish) { wish = false; awake(true); } });
+let lock = null, wish = false, lockSeq = 0;
+function awake(on) { if (on === wish) return; wish = on; const seq = ++lockSeq; if (on) navigator.wakeLock?.request("screen").then((l) => { if (wish && seq === lockSeq) lock = l; else l.release().catch(() => {}); }).catch(() => {}); else { lock?.release().catch(() => {}); lock = null; } }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    wasHidden = true;
+    if (state.tab === "free") hush();
+    else if (F.way === "play" && F.running && F.phase !== "pause") F.pause();
+    voice.mute(true);
+  } else {
+    if (state.sound && voice.on && (tone?.gain || (player?.busy && !state.quiet))) voice.wake();
+    if (wish) { wish = false; awake(true); }
+  }
+});
 /** 단축키나 표에서 온 음을 따라 하기의 답으로 받는다 */
 function answer(oct, digit, sharp, key) { const n = find(oct, digit, sharp), name = `${RANGE[oct]} ${SOL[digit - 1]}${sharp ? "♯" : ""}`; if (key) got(key, n, name); F.press(n, n?.name ?? name); }
 function tab(t) { if (state.tab === t) return; hush(); state.tab = t; $("got").classList.remove("key"); if (t === "free") { F.quit(); const n = state.note; state.oct = n.oct; state.sharp = n.sharp; $("got").textContent = HELLO[1]; $("say").textContent = HELLO[0]; } else F.quit(); paint(); }
@@ -154,7 +183,7 @@ document.addEventListener("click", (e) => {
   if (d.tab) tab(d.tab);
   // 음 고르기
   else if (d.d) press(state.oct, +d.d, state.sharp); else if (d.oct) { state.oct = +d.oct; paint(); } else if (b.id === "sharp") { state.sharp = !state.sharp; if (state.sharp) $("say").textContent = "반음은 선생님 확인 전의 시험 음이라 점선으로 표시합니다. 숫자를 누르세요."; paint(); }
-  else if ("kind" in d) { if (!player) return; if (b.getAttribute("aria-disabled") === "true") { $("say").textContent = "이 음에서는 줄을 더 누를 여유가 없어 추성을 할 수 없습니다."; return; } state.kind = d.kind; press(state.note.oct, state.note.digit, state.note.sharp); }
+  else if ("kind" in d) { if (!player) { if (d.kind) $("say").textContent = "3D를 불러온 뒤에 시김새를 고를 수 있습니다."; return; } if (b.getAttribute("aria-disabled") === "true") { $("say").textContent = `이 음에서는 줄을 더 누를 여유가 없어 ${d.kind}을 할 수 없습니다.`; return; } state.kind = d.kind; press(state.note.oct, state.note.digit, state.note.sharp); }
   // 따라 하기
   else if (d.way) F.choose(d.way); else if (d.scale) { F.start(d.scale); $("again").focus({ preventScroll: true }); } else if (d.note) { const n = N.find((x) => x.id === d.note); if (F.running) F.press(n); else play(n); } else if (b.id === "again") F.way === "touch" ? F.again() : F.pause(); else if (b.id === "quit" || b.id === "a-list") leave(); else if (d.after) { F.after(d.after); $("again").focus({ preventScroll: true }); }
   // 함께 쓰는 단추
@@ -164,14 +193,29 @@ document.addEventListener("click", (e) => {
 });
 function leave() { const s = F.scale; F.quit(); $("scales").querySelector(`[data-scale=${s.id}]`)?.focus({ preventScroll: true }); }
 addEventListener("keydown", (e) => {
-  if (e.key === "Alt") { e.preventDefault(); return; } if (e.metaKey || e.target.closest?.("input,textarea,select")) return; const m = /^(?:Digit|Numpad)([0-7])$/.exec(e.code), mods = [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt"].filter(Boolean), run = state.tab === "lesson" && F.running;
+  if (e.key === "Alt") { e.preventDefault(); return; } if (e.metaKey || e.target.closest?.("input,textarea,select")) return;
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code)) {
+    const rb = e.target.closest?.('[role="radiogroup"] button');
+    if (rb) {
+      const group = [...rb.closest('[role="radiogroup"]').querySelectorAll("button")].filter((b) => !b.disabled && b.getAttribute("aria-disabled") !== "true"), idx = group.indexOf(rb);
+      if (idx >= 0 && group.length > 1) { e.preventDefault(); const step = e.code === "ArrowLeft" || e.code === "ArrowUp" ? -1 : 1, next = group[(idx + step + group.length) % group.length]; next.focus(); next.click(); return; }
+    }
+  }
+  const m = /^(?:Digit|Numpad)([0-7])$/.exec(e.code), mods = [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt"].filter(Boolean), run = state.tab === "lesson" && F.running;
   if (m && m[1] === "0") { if (run && !mods.length) { e.preventDefault(); if (!e.repeat) $("again").click(); } }
-  else if (m) { e.preventDefault(); if (e.repeat) return; const oct = e.ctrlKey ? 4 : e.shiftKey ? 5 : run ? F.want.oct : state.oct, key = [...mods, m[1]].join(" + "); if (run) answer(oct, +m[1], e.altKey, key); else if (state.tab === "lesson") { const n = find(oct, +m[1], e.altKey); got(key, n, "그 음"); if (n && n.state !== "out") play(n); } else press(oct, +m[1], e.altKey ? true : mods.length ? false : state.sharp, key); }
+  else if (m) {
+    if (state.tab === "lesson" && (F.phase === "pick" || (run && F.way === "play"))) return;
+    e.preventDefault(); if (e.repeat) return;
+    const oct = e.ctrlKey ? 4 : e.shiftKey ? 5 : run ? F.want.oct : state.oct, key = [...mods, m[1]].join(" + ");
+    if (run) answer(oct, +m[1], e.altKey, key);
+    else if (state.tab === "lesson") { const n = find(oct, +m[1], e.altKey), name = `${RANGE[oct]} ${SOL[+m[1] - 1]}${e.altKey ? "♯" : ""}`; got(key, n, name); if (n && n.state !== "out") play(n); }
+    else press(oct, +m[1], e.altKey ? true : mods.length ? false : state.sharp, key);
+  }
   else if (e.code === "Escape" && state.tab === "lesson" && F.phase !== "pick") leave();
   else if (state.tab === "free" && !e.ctrlKey && !e.altKey && ["Minus", "NumpadSubtract"].includes(e.code)) shift(-1); else if (state.tab === "free" && !e.ctrlKey && !e.altKey && ["Equal", "NumpadAdd"].includes(e.code)) shift(1);
 });
 addEventListener("keyup", (e) => { if (e.key === "Alt") e.preventDefault(); });      // 윈도에서 Alt만 눌렀다 떼면 브라우저 메뉴로 넘어가는 것을 막는다
 
 $("scales").innerHTML = SCALES.map((s) => `<button data-scale="${s.id}">${mini(s)}<b>${s.name}</b><small>${s.about}<span> · ${s.ids.length}음</span></small></button>`).join("");
-buildMap(); paint(); poster(state.note); $("say").textContent = HELLO[0]; size(); new ResizeObserver(() => { size(); if (player) look(true); }).observe(box);
-if (renderer) load().then((p) => { player = p; const miss = N.filter((n) => n.state !== "out" && !p.notes.has(n.name)); if (miss.length) console.error("모델에 없는 음", miss.map((n) => n.name)); scene.add(p.object); glow = glows(p); if (state.note.name !== p.name) p.note(state.note.name, { now: true, bow: false }); state.seen = p.name; light(state.note.string); look(true); state.ready = true; $("still").hidden = true; $("wait").remove(); paint(); window.__a = { THREE, player, state, F, press, N, cam, ctl, renderer, scene, look, draw, light }; requestAnimationFrame((t) => { last = t; frame(t); }); }).catch((e) => { console.error(e); $("pct").textContent = "3D를 불러오지 못했습니다. 새로고침해 주세요."; });
+buildMap(); paint(); poster(state.note); $("say").textContent = HELLO[0]; size(); new ResizeObserver(() => { size(); if (player && !userMoved) look(true); }).observe(box);
+if (renderer) load().then((p) => { player = p; const miss = N.filter((n) => n.state !== "out" && !p.notes.has(n.name)); if (miss.length) console.error("모델에 없는 음", miss.map((n) => n.name)); scene.add(p.object); glow = glows(p); if (state.note.name !== p.name) p.note(state.note.name, { now: true, bow: false }); state.seen = p.name; light(state.note.string); look(true); state.ready = true; $("still").hidden = true; $("wait").remove(); paint(); if (location.hostname === "127.0.0.1" || location.hostname === "localhost") window.__a = { THREE, player, state, F, press, N, cam, ctl, renderer, scene, look, draw, light }; requestAnimationFrame((t) => { last = t; frame(t); }); }).catch((e) => { console.error(e); fallback2d("3D를 불러오지 못해 그림으로 보여 줍니다"); });

@@ -26,34 +26,39 @@ const sharp = (s) => (typeof s === 'string' ? s.replace('#', '♯') : s);      /
 const PARTS = { 왼손: /^LeftHand_/, 오른손: /^RightHand_/, 활: /^Bow$/, 악기: /^(Body|Bridges|String_\d)$/, 안족: /^(Bridges|AnjokCord)$/, 줄: /^String_\d$/ };
 
 export class AjaengPlayer {
+  #baseDepth;
+  #dirty = true;
   constructor(gltf, { soft = true, shadow = true, tilt = true } = {}) {
     const D = gltf.asset?.extras?.ajaeng; if (!D) throw new Error('AJ_Player_App.glb가 아닙니다');
     this.object = new Group(); this.object.name = 'Ajaeng'; this.object.add(gltf.scene); if (tilt) gltf.scene.rotation.z = Math.PI / 18;
-    this.notes = new Map(D.notes.map((n) => [n.name, n])); this.names = D.notes.filter((n) => !n.sharp).map((n) => n.name); this.sharps = D.notes.filter((n) => n.sharp).map((n) => n.name); this.animations = gltf.animations; this.motion = new Motion(D); this.open = D.open;
-    const get = (n) => gltf.scene.getObjectByName(n), J = D.left, G = D.right, mat = (o) => new Matrix4().compose(new Vector3(...o.t), new Quaternion(...o.q), ONE); this.get = get; this.press = { left: { value: 0 }, right: { value: 0.42 } };
+    this.notes = new Map(D.notes.map((n) => [n.name, n])); this.names = D.notes.filter((n) => !n.sharp).map((n) => n.name); this.sharps = D.notes.filter((n) => n.sharp).map((n) => n.name); this.animations = gltf.animations; this.motion = new Motion(D); this.open = D.open; this.#baseDepth = new Map(D.notes.map((n) => [n.name, this.motion.depth(n.string, n.semis)]));
+    const get = (n) => gltf.scene.getObjectByName(n), J = D.left, G = D.right, mat = (o) => new Matrix4().compose(new Vector3(...o.t), new Quaternion(...o.q), ONE), replaced = new Set(); this.get = get; this.press = { left: { value: 0 }, right: { value: 0.42 } };
     this.object.traverse((o) => {
       if (!o.isMesh) return; const m = o.material, fade = o.name.endsWith('_arm'); o.frustumCulled = false; o.castShadow = shadow && !fade && !o.name.endsWith('_nails'); o.receiveShadow = shadow; for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 8;
-      if (/Hand_/.test(o.name)) { const g = o.geometry, a = g.getAttribute('_pack'); if (a) { g.setAttribute('aPack', a); g.deleteAttribute('_pack'); if (soft) o.material = softSkin(m.clone(), o.name[0] === 'L' ? this.press.left : this.press.right); } }
+      if (/Hand_/.test(o.name)) { const g = o.geometry, a = g.getAttribute('_pack'); if (a) { g.setAttribute('aPack', a); g.deleteAttribute('_pack'); if (soft) { const sm = softSkin(m.clone(), o.name[0] === 'L' ? this.press.left : this.press.right); if (sm !== m) { replaced.add(m); o.material = sm; } } } }
     });
-    this.strings = []; this.keys = []; for (let k = 1; k <= 8; k++) { const s = get('String_' + k), p = get('Press_' + k); s.material = thinLine(s, D.radii[k - 1]); this.strings.push(s); this.keys.push({ node: p, y: J.strings[k - 1].p[1] }); }
+    this.strings = []; this.keys = []; for (let k = 1; k <= 8; k++) { const s = get('String_' + k), p = get('Press_' + k); replaced.add(s.material); s.material = thinLine(s, D.radii[k - 1]); this.strings.push(s); this.keys.push({ node: p, y: J.strings[k - 1].p[1] }); }
+    const active = new Set(); this.object.traverse((o) => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) active.add(m); }); for (const m of replaced) if (m && !active.has(m)) m.dispose();
     this.bones = { left: get('LeftHand'), wrist: get('L_wrist'), fingers: J.joints.map((n) => get('L_' + n)), skin: get('LeftHand_mesh'), fore: mat(J.fore), at: new Vector3(...J.wristT), right: get('RightHand'), rWrist: get('R_wrist'), rFore: mat(G.fore), rAt: new Vector3(...G.wristT), rTurn: new Quaternion(...G.wristQ), grip: mat(G.grip), bow: get('Bow'), hair: get('BowHair') };
-    const n = this.notes.get('미4'); this.state = { name: '미4', ornament: '', rate: 4, width: 3, k: n.string, h: this.motion.depth(n.string, n.semis), angle: G.tilt[n.string - 1], S: 0.16 + G.arc[n.string - 1], v: 0, dir: 1, drawing: false, t: 0, was: 99, room: 0.1, long: LONG, move: null, mt: 0, speed: 1, mute: false, cross: null, next: null };
+    const n = this.notes.get('미4'); this.state = { name: '미4', ornament: '', rate: 4, width: 3, k: n.string, h: this.#baseDepth.get('미4'), angle: G.tilt[n.string - 1], S: 0.16 + G.arc[n.string - 1], v: 0, dir: 1, drawing: false, t: 0, was: 99, room: 0.1, long: LONG, move: null, mt: 0, speed: 1, mute: false, cross: null, next: null };
     this.list = null; this.clock = 0; this.midi = n.midi; this.hz = n.hz; this.gain = 0; this.contact = n.string; this.tick(0);
   }
   // ---- 연주
   /** 그 음으로 손을 옮기고 활을 긋는다. ornament: '농현' '추성' '퇴성', width: 농현의 폭(반음 수), rate: 1초에 떠는 횟수, bow: false면 활을 긋지 않고 자세만 잡는다, now: true면 옮기는 모습 없이 바로 바뀐다 */
-  note(name, { ornament = '', width = 3, rate = 4, bow = true, now = false } = {}) { this.list = null; this.state.drawing = bow; this.#go(sharp(name), { ornament, width, rate, now, long: LONG }); return this; }
+  note(name, { ornament = '', width = 3, rate = 4, bow = true, now = false } = {}) { this.list = null; this.state.drawing = bow; this.#dirty = true; this.#go(sharp(name), { ornament, width, rate, now, long: LONG }); return this; }
   /** 여러 음을 이어 켠다. list에는 '도4'나 { note: '도4', beats: 2, ornament: '농현' }을 넣고, 쉼표는 '쉼'이나 { rest: true, beats: 1 }로 적는다. beat: 한 박의 길이(초). onNote(이름, 몇째)는 음이 나는 순간에 부른다 */
-  sequence(list, { beat = 1, onNote, onEnd } = {}) {
+  sequence(list, { beat = 1, onNote, onEnd, soon = false } = {}) {
     let t = 0; const L = list.map((x) => { const o = typeof x === 'string' ? (x === '쉼' ? { rest: true } : { note: sharp(x) }) : { ...x, note: sharp(x.note) }; if (!o.rest && !this.notes.has(o.note)) throw new Error('없는 음: ' + o.note); const long = (o.beats ?? 1) * beat, r = { ...o, at: t, long }; t += long; return r; });
-    this.list = { L, i: -1, called: -1, end: t, t: 0, onNote, onEnd }; const a = L.find((x) => !x.rest); this.list.t = a && a === L[0] ? -Math.max(0.35, this.#plan(a).sound + 0.05) : -0.2; return this;
+    const wasHere = soon && !L[0]?.rest && this.state.name === L[0]?.note && !this.state.move;
+    this.state.move = null; this.state.cross = null; this.state.next = null;
+    this.list = { L, i: -1, called: -1, end: t, t: 0, onNote, onEnd }; const a = L.find((x) => !x.rest); this.list.t = wasHere ? -0.08 : a && a === L[0] ? -Math.max(0.35, this.#plan(a).sound + 0.05) : -0.2; this.#dirty = true; return this;
   }
   /** 활을 긋거나 멈춘다 */
-  bow(on = true) { this.state.drawing = on; return this; }
+  bow(on = true) { this.state.drawing = on; this.#dirty = true; return this; }
   /** 이어 켜기를 그만두고 활을 멈춘다 */
-  stop() { this.list = null; this.state.drawing = false; return this; }
+  stop() { this.list = null; this.state.drawing = false; this.state.next = null; this.#dirty = true; return this; }
   /** 그 음에서 할 수 있는 시김새인지. 줄을 더 누를 여유가 없는 음에서는 추성을 할 수 없다 */
-  can(name, ornament) { return ornament !== '추성' || this.notes.get(sharp(name)).semis + 2 <= TOP; }
+  can(name, ornament) { const n = this.notes.get(sharp(name)); return !!n && (ornament !== '추성' || n.semis + 2 <= TOP); }
   /** 지금 음의 이름 */
   get name() { return this.state.name; }
   get busy() { return !!(this.list || this.state.move || this.state.cross || this.state.drawing || Math.abs(this.state.v) > 1e-4); }
@@ -73,9 +78,13 @@ export class AjaengPlayer {
   // ---- 흐름
   /** 지난 시간(초)만큼 흐르게 한다. 매 화면에서 한 번 부른다. 느리게 보려면 0.5를 곱해 넘긴다. 바뀌는 것이 있으면 true */
   tick(dt) {
-    dt = clamp(dt, 0, 1); const s = this.state, M = this.motion, was = this.busy, n = Math.ceil(dt * 30) || 1; let e = null; for (let i = 0; i < n; i++) e = this.#advance(dt / n);      // 화면이 느린 기기에서도 시간이 어긋나지 않게 잘게 나눠 흐르게 한다
+    dt = clamp(dt, 0, 1); const s = this.state, M = this.motion, was = this.busy;
+    if (dt > 0 && !was && !this.#dirty) return false;
+    this.#dirty = false;
+    const n = Math.ceil(dt * 30) || 1; let e = null; for (let i = 0; i < n; i++) e = this.#advance(dt / n);      // 화면이 느린 기기에서도 시간이 어긋나지 않게 잘게 나눠 흐르게 한다
+    if (!this.busy) { s.v = 0; this.gain = 0; }
     this.#left(e || M.at(s.k, s.h), s.k, s.h); this.#right(s.angle, s.S); const j = this.contact - 1;
-    this.strings.forEach((o, i) => (o.morphTargetInfluences[0] = i === j ? 0.85 * this.gain * Math.sin(this.clock * 110) : 0)); return was || this.busy;
+    this.strings.forEach((o, i) => (o.morphTargetInfluences[0] = i === j ? 0.85 * this.gain * Math.sin(this.clock * 110) : 0)); return was || this.busy || dt === 0;
   }
   #advance(dt) {
     this.clock += dt; const s = this.state, M = this.motion; if (this.list) this.#follow(dt); let e = null;
@@ -83,7 +92,7 @@ export class AjaengPlayer {
       s.mt += dt * s.speed; const m = s.move;
       if (s.mt >= m.D) { s.k = m.k2; s.h = m.h2; s.move = null; s.t = 0; if (s.next) { const [a, b] = s.next; s.next = null; this.#go(a, b); } } else if (s.mt >= 0) ({ e, k: s.k, h: s.h } = M.moving(m, s.mt));
     }
-    const n = this.notes.get(s.name); if (!s.move) { let x = 0; if (s.ornament) { s.t += s.drawing ? dt : 0; if (!this.list) s.t %= LONG + REST; x = this.#bend(n.semis, s); } else s.t += dt; s.h = M.depth(s.k, n.semis + x); }
+    const n = this.notes.get(s.name); if (!s.move) { if (s.ornament) { s.t += s.drawing ? dt : 0; if (!this.list) s.t %= LONG + REST; s.h = M.depth(s.k, n.semis + this.#bend(n.semis, s)); } else { s.t += dt; s.h = this.#baseDepth.get(s.name); } }
     // 활: 음마다 방향을 바꾸고, 끝에 닿으면 되돌아온다
     if (s.cross) { const c = s.cross; c.t += dt * s.speed; const u = smooth((c.t - c.from) / CROSS); s.angle = c.a + (c.b - c.a) * u; s.S += c.shift * (u - c.done); c.done = u; if (u >= 1) s.cross = null; }
     const d = s.S - M.R.arc[n.string - 1], once = s.ornament && !this.list, quiet = this.list && (this.list.t < 0 || this.list.L[this.list.i]?.rest);
@@ -93,7 +102,7 @@ export class AjaengPlayer {
     // 지금 나는 음: 활이 닿은 줄의 높이에, 그 줄이 눌린 만큼을 더한다
     const j = (this.contact = M.contact(s.angle) + 1); this.midi = this.open[j - 1] + (j === s.k ? M.semis(j, s.h) : 0); this.hz = 440 * 2 ** ((this.midi - 69) / 12); this.gain = clamp(Math.abs(s.v) / 0.05, 0, 1) * (s.move && s.mute ? 0 : 1) * (once && s.t > LONG ? 0 : 1); return e;
   }
-  dispose() { const seen = new Set(); this.object.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); o.skeleton?.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture && !seen.has(v)) { seen.add(v); v.dispose(); } o.material.dispose(); }); this.object.removeFromParent(); }
+  dispose() { const geos = new Set(), mats = new Set(), texs = new Set(); this.object.traverse((o) => { if (!o.isMesh) return; if (o.geometry && !geos.has(o.geometry)) { geos.add(o.geometry); o.geometry.dispose(); } o.skeleton?.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m || mats.has(m)) continue; mats.add(m); for (const v of Object.values(m)) if (v?.isTexture && !texs.has(v)) { texs.add(v); v.dispose(); } m.dispose(); } }); this.object.removeFromParent(); }
 
   // 다음 음으로 옮기는 차례. x: { note, ornament, width, rate, long }
   #plan(x) { const n = this.notes.get(x.note), s = this.state, a = this.#first(n.semis, x), m = this.motion.change(s.k, s.h, n.string, this.motion.depth(n.string, a)); return { m, n, ...this.motion.plan(m) }; }
@@ -102,7 +111,7 @@ export class AjaengPlayer {
   #bend(semis, s) { if (this.list) return ornament(semis, s.ornament, s.t, s); const z = ornament(semis, s.ornament, 0, s), y = ornament(semis, s.ornament, LONG, s); return s.t < LONG ? ornament(semis, s.ornament, s.t, s) : y + (z - y) * smooth((s.t - LONG) / (REST * 0.6)); }
   #go(name, o) {
     const s = this.state, n = this.notes.get(name); if (!n) throw new Error('없는 음: ' + name); const x = { note: name, ornament: o.ornament && this.can(name, o.ornament) ? o.ornament : '', width: o.width ?? 3, rate: o.rate ?? 4, long: o.long };
-    if (o.now) { Object.assign(s, { name, ...x, k: n.string, h: this.motion.depth(n.string, this.#first(n.semis, x)), angle: this.motion.R.tilt[n.string - 1], S: s.S - this.motion.R.arc[this.notes.get(s.name).string - 1] + this.motion.R.arc[n.string - 1], move: null, cross: null, next: null, t: 0, was: 99 }); this.tick(0); return; }
+    if (o.now) { Object.assign(s, { name, ornament: x.ornament, width: x.width, rate: x.rate, long: x.long, k: n.string, h: this.motion.depth(n.string, this.#first(n.semis, x)), angle: this.motion.R.tilt[n.string - 1], S: s.S - this.motion.R.arc[this.notes.get(s.name).string - 1] + this.motion.R.arc[n.string - 1], v: s.drawing ? s.v : 0, move: null, cross: null, next: null, t: 0, was: 99 }); this.#dirty = true; this.tick(0); return; }
     if (s.move) { s.next = [name, o]; return; } const p = this.#plan(x), a = this.motion.R.arc[n.string - 1]; Object.assign(s, { name, ornament: x.ornament, width: x.width, rate: x.rate, long: x.long, move: p.m, mt: -p.wait, mute: p.mute, speed: o.speed || 1, t: 0 });
     if (p.m.k1 !== n.string) { const S1 = clamp(s.S, LO + a, HI + a); s.cross = { t: 0, from: p.cross, a: s.angle, b: this.motion.R.tilt[n.string - 1], shift: S1 - s.S, done: 0 }; }
     // 활의 방향과 빠르기: 번갈아 긋되, 남은 활이 모자라면 넉넉한 쪽으로 긋는다

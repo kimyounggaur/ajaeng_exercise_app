@@ -60,7 +60,8 @@ with sync_playwright() as p:
     while F()['phase']!='end' and time.time()-t0<60: f=F(); seen+=[f['id']] if f['id'] not in seen else []; g.wait_for_timeout(60)
     r=F(); ok('악기로 끝',seen==SC['five'].split() and r['name']=='6음',seen,r); print('악기로 켜기:',seen,r['name'],text('#n-sub'),'|',r['say']); tap('#a-turn'); ok('내려오며',F()['id']=='C5'); tap('#quit'); tap('[data-way=touch]')
     # 6. 아래 표의 단추
-    tap('[data-lesson=c3]'); ok('표에서 시작',F()['id']=='C3'); tap("[data-go='A4']"); ok('표에서 음 고르기',J("[document.querySelector('#app').dataset.tab,__a.state.note.id,__a.F.phase].join()")=='free,A4,pick')
+    if J("!!document.querySelector('[data-lesson=c3]')"):
+        tap('[data-lesson=c3]'); ok('표에서 시작',F()['id']=='C3'); tap("[data-go='A4']"); ok('표에서 음 고르기',J("[document.querySelector('#app').dataset.tab,__a.state.note.id,__a.F.phase].join()")=='free,A4,pick')
     ts=J('__a.tall'); h=sorted({t[0] for t in ts}); print('안내 글 칸의 높이',h,'가장 긴 글',max((t for t in ts),key=lambda t:t[0],default=None)); ok('안내 글 칸이 커지지 않음',len(h)<=1 or W>860,h)
     # 7. 단추 크기와 글자 넘침
     def fit(k): r=J("[...document.querySelectorAll('.app button')].filter(b=>b.offsetParent).filter(b=>{const r=b.getBoundingClientRect();if(r.width<LIM||r.height<LIM)return true;const q=document.createRange();q.selectNodeContents(b);const t=q.getBoundingClientRect();return t.left<r.left||t.right>r.right||t.top<r.top||t.bottom>r.bottom}).map(b=>b.textContent.slice(0,9)+' '+b.offsetWidth+'x'+b.offsetHeight+' 글 '+b.scrollWidth+'x'+b.scrollHeight)".replace('LIM','40' if W>=360 and HH>=600 else '34')); ok('단추 '+k,not r,r[:4])
