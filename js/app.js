@@ -6,6 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { loadAjaeng } from "./aj_player.js";
 import { Voice } from "./voice.js";
 import { Follow, SCALES, cmDepth } from "./follow.js";
+import { createSong } from "./song.js";
 
 const $ = (i) => document.getElementById(i), all = (q) => document.querySelectorAll(q), D = JSON.parse($("data").textContent), N = D.notes, still = matchMedia("(prefers-reduced-motion: reduce)").matches, clamp = THREE.MathUtils.clamp;
 const SOL = ["도", "레", "미", "파", "솔", "라", "시"], RANGE = { 2: "가장 낮은", 3: "더 낮은", 4: "낮은", 5: "높은" }, find = (oct, digit, sharp) => N.find((n) => n.oct === oct && n.digit === digit && n.sharp === sharp);
@@ -21,6 +22,7 @@ function fallback2d(msg) {
   if (player) { player.stop(); player = null; }
   renderer = null; state.ready = false; state.kind = "";
   $("stage").classList.add("no3d"); $("wait")?.remove(); $("views").textContent = msg; poster(state.note);
+  if (state.tab === "song") song.stop();
   if (state.tab === "lesson" && F.running) { if (F.way === "play" && F.phase !== "pause") F.pause(); else if (F.phase === "show") F.again(); }
   paint();
 }
@@ -49,7 +51,7 @@ async function load() {
   return loadAjaeng(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
 }
 function look(now = still) {
-  if (!player) return; const g = player.view(state.view, cam); userMoved = false; dirty = true;
+  if (!player) return; const g = player.view(state.view, cam, state.tab === "song" ? song.names : null); userMoved = false; dirty = true;
   if (now) { ctl.target.copy(g.target); cam.position.copy(g.position); fly = null; } else fly = { a: ctl.target.clone(), e: cam.position.clone(), g, t: 0 };
 }
 function draw(dt, must) {
@@ -62,13 +64,13 @@ function draw(dt, must) {
 function size() { if (!renderer) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
 function frame(t) {
   requestAnimationFrame(frame); if (document.hidden || !player || !renderer) { wasHidden = true; last = t; return; }
-  const dt = wasHidden ? 0 : Math.min(1, (t - last) / 1000); wasHidden = false; last = t; const moved = player.tick(dt * state.rate); sing();
+  const dt = wasHidden ? 0 : Math.min(1, (t - last) / 1000); wasHidden = false; last = t; const moved = player.tick(dt * state.rate); sing(); if (state.tab === "song") song.tick();
   if (state.tab === "free") { const mm = player.state.k === state.note.string ? player.state.h * 1000 : 0; if (Math.abs(mm - state.mm) > 0.05) { state.mm = mm; $("knob")?.setAttribute("cy", GY(mm).toFixed(1)); $("fill")?.setAttribute("y2", GY(mm).toFixed(1)); } }      // 깊이 자는 지금 누르는 깊이를 따라간다
-  if (moved || dirty) paintPress(); if (player.name !== state.seen) { state.seen = player.name; if (state.view === "왼손") look(); }                                                // 왼손 화면은 손이 옮겨 간 줄을 따라간다
+  if (moved || dirty) paintPress(); if (player.name !== state.seen) { state.seen = player.name; if (state.view === "왼손" && state.tab !== "song") look(); }                                                // 왼손 화면은 손이 옮겨 간 줄을 따라간다
   const must = moved || dirty; dirty = false; draw(Math.min(dt, 0.1), must);
 }
 /** 지금 켜는 음을 소리에 알린다: 높이, 활의 세기와 방향, 줄. 활이 다른 줄 위를 지나가는 동안에는 소리를 내지 않는다 */
-function sing() { if (tone) voice.set(tone.midi, tone.gain, 1, tone.key); else { const s = player.state; voice.set(player.midi, state.quiet || player.contact !== state.note.string ? 0 : player.gain, s.v < 0 ? -1 : 1, player.contact); } }
+function sing() { if (tone) voice.set(tone.midi, tone.gain, tone.dir ?? 1, tone.key); else { const s = player.state, on = state.tab === "song" ? player.sounding : player.contact === state.note.string; voice.set(player.midi, state.quiet || !on ? 0 : player.gain, s.v < 0 ? -1 : 1, player.contact); } }
 // 켜는 줄을 파랗고 굵게 덧그린다. 줄과 같은 뼈대와 떨림을 쓰고, 화면에서 늘 같은 굵기로 보이게 한다
 const px = { value: 0 }, buf = new THREE.Vector2(); let glow = [];
 function glows(p) {
@@ -86,11 +88,11 @@ function tell(n) { const w = `${n.string}번 줄${n.semis ? ` ${cmDepth(n.depth)
 function poster(n) { if (state.ready) return; const im = $("still"); im.src = `img/n/${n.id.replace("#", "s")}.webp`; im.alt = `${n.name}: 줄을 누르는 왼손의 그림`; im.hidden = false; }
 let tid = 0, job = 0, tone = null;
 /** 음 하나에 활 한 번. sec: 소리의 길이(초), quiet: 소리 없이 움직임만, soon: 손이 이미 그 음에 있으면 바로 켠다, done: 끝났을 때(도중에 다른 음을 켜면 부르지 않는다) */
-function play(n, { kind = "", sec = kind ? 3.6 : 2.4, quiet = false, soon = false, done } = {}) {
+function play(n, { kind = "", sec = kind ? 3.6 : 2.4, quiet = false, soon = false, bow, done } = {}) {
   const me = ++job, end = () => { if (me === job) done?.(); }; clearTimeout(tid); state.note = n; state.quiet = quiet; tone = null; if (state.sound) { if (!voice.on) voice.toggle(); else voice.wake(); } poster(n); light(n.string); dirty = true;
-  if (player && !still) { player.sequence([{ note: n.name, ornament: kind, beats: sec }], { beat: 1, soon, onEnd: end }); return; }
+  if (player && !still) { player.sequence([{ note: n.name, ornament: kind, beats: sec, bow }], { beat: 1, soon, onEnd: end }); return; }
   if (player) player.note(n.name, { now: true, bow: false });                      // 움직임을 줄인 기기에서는 자세만 바꾸고 소리를 낸다
-  tone = { midi: n.midi, gain: quiet ? 0 : 0.9, key: n.string }; voice.set(n.midi, tone.gain, 1, n.string); tid = setTimeout(() => { if (tone) tone.gain = 0; voice.set(n.midi, 0, 1, n.string); tid = setTimeout(end, 250); }, sec * 1000);
+  tone = { midi: n.midi, gain: quiet ? 0 : 0.9, key: n.string, dir: bow ?? 1 }; voice.set(n.midi, tone.gain, tone.dir, n.string); tid = setTimeout(() => { if (tone) tone.gain = 0; voice.set(n.midi, 0, 1, n.string); tid = setTimeout(end, 250); }, sec * 1000);
 }
 function hush() { job++; clearTimeout(tid); tone = null; player?.stop(); voice.set(state.note.midi, 0, 1, state.note.string); }
 /** 음역(2~5), 숫자(1~7), 반음인지. key는 받은 단축키의 이름 */
@@ -119,12 +121,12 @@ function paintGauge(n) {
   for (const x of on) { const y = GY(x.depth), me = x === n, ty = (low[x.sharp] = Math.max(y, low[x.sharp] + 11.5)); g.append(svg("line", { x1: x.sharp ? 66 : 59, x2: x.sharp ? 73 : 66, y1: y, y2: y, class: "tick" }), svg("text", { x: x.sharp ? 77 : 55, y: ty + 3.8, "text-anchor": x.sharp ? "start" : "end", class: me ? "on" : "" }, x.name)); }
   g.append(svg("circle", { id: "knob", cx: 66, cy: GY(n.depth), r: 4.6, class: "knob" })); state.mm = -1; $("g-cap").textContent = `${n.string}번 줄의 깊이`;
 }
-function facts(n) { $("f-str").textContent = `${n.string}번`; $("f-dep").textContent = n.semis ? cmDepth(n.depth) : "얹기"; $("f-bow").textContent = `${Math.abs(Math.round(n.tilt))}° ${n.tilt > 0 ? "올림" : "내림"}`; }
+function facts(n) { $("f-str").textContent = `${n.string}번`; $("f-dep").textContent = n.semis ? cmDepth(n.depth) : "얹기"; $("f-bow-t").textContent = "활의 몸 쪽"; $("f-bow").textContent = `${Math.abs(Math.round(n.tilt))}° ${n.tilt > 0 ? "올림" : "내림"}`; }
 function paint() {
-  const app = $("app"), free = state.tab === "free"; app.dataset.tab = state.tab; app.dataset.phase = free ? "" : F.phase; app.dataset.way = F.way; for (const b of all("#tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === state.tab);
-  for (const b of all("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view); $("sound").setAttribute("aria-pressed", state.sound); $("sound").textContent = state.sound ? "소리 켬" : "소리 끔"; awake(!free && F.way === "play" && F.running && F.phase !== "pause"); if (!free) return paintLesson();
+  const app = $("app"), free = state.tab === "free", tune = state.tab === "song"; app.dataset.tab = state.tab; app.dataset.phase = free || tune ? "" : F.phase; app.dataset.way = F.way; for (const b of all("#tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === state.tab);
+  for (const b of all("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view); $("sound").setAttribute("aria-pressed", state.sound); $("sound").textContent = state.sound ? "소리 켬" : "소리 끔"; awake(tune ? song.playing : !free && F.way === "play" && F.running && F.phase !== "pause"); if (!free && !tune) return paintLesson();
   const n = state.note; $("n-name").textContent = n.name; $("n-sub").textContent = `${RANGE[n.oct]} ${n.sol}${n.state === "new" ? " · 시험" : ""}`;
-  facts(n);
+  facts(n); if (tune) return song.paint();
   for (const b of all("#ranges button")) b.setAttribute("aria-checked", +b.dataset.oct === state.oct); $("sharp").setAttribute("aria-pressed", state.sharp);
   for (const b of all("#digits button")) { const d = +b.dataset.d, x = find(state.oct, d, state.sharp), name = SOL[d - 1] + (state.sharp ? "♯" : ""), kind = !x ? "none" : x.state; b.children[1].textContent = name; b.children[2].textContent = { none: "없음", out: "없음", new: "시험", have: "" }[kind]; b.dataset.kind = kind; b.setAttribute("aria-pressed", x === n); b.setAttribute("aria-label", `${d}번, ${RANGE[state.oct]} ${name}${kind === "none" || kind === "out" ? ", 낼 수 없는 음" : kind === "new" ? ", 시험 음" : ""}`); }
   for (const b of all("#kinds button")) { b.setAttribute("aria-checked", b.dataset.kind === state.kind); b.setAttribute("aria-disabled", String(!!(b.dataset.kind && (!player || !player.can(n.name, b.dataset.kind))))); }
@@ -133,6 +135,13 @@ function paint() {
 
 // ---- 음계 따라 하기. 판의 세로줄은 아쟁의 줄(왼쪽이 1번), 아래로 갈수록 깊이 누른 음이다
 const F = new Follow(N, { play: (n, o) => { play(n, o); countdown(o.quiet ? o.sec : 0); }, stop: () => { hush(); countdown(0); }, change: () => paint() }), NOW = { ask: "누를 차례", show: "듣는 중", right: "맞았습니다", turn: "켤 차례", pause: "멈춤" };
+/** 곡 연습. 차례와 화면은 song.js에 있고, 소리와 3D는 아래 부품으로 움직인다 */
+const song = createSong({
+  $, notes: N, voice, still, player: () => player, hush, play, look: () => look(), paint: () => paint(),
+  begin() { hush(); state.quiet = false; if (state.sound) { if (!voice.on) voice.toggle(); else voice.wake(); } },
+  show(n) { state.note = n; light(n.string); poster(n); dirty = true; },
+  tone(t) { tone = t; voice.set(t?.midi ?? state.note.midi, t?.gain ?? 0, t?.dir ?? 1, t?.key ?? state.note.string); },
+});
 let made = null, cols = [];
 /** 올린 반음 수 → 판의 세로 자리(0~1). 이웃한 음의 칸이 40px보다 좁아지지 않게, 누르지 않은 자리와 첫 음 사이를 조금 줄였다 */
 const ROW = [0, 0.2, 0.4, 0.7, 1], place = (h, one) => { if (one) return h / 7; h = clamp(h, 0, 4); const i = Math.min(3, Math.floor(h)); return ROW[i] + (ROW[i + 1] - ROW[i]) * (h - i); };
@@ -166,7 +175,8 @@ function awake(on) { if (on === wish) return; wish = on; const seq = ++lockSeq; 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     wasHidden = true;
-    if (state.tab === "free") { hush(); state.quiet = true; }                       // 돌아왔을 때 멈추던 활의 끝소리가 새어 나오지 않게 한다
+    if (state.tab === "song") { song.stop(); state.quiet = true; }
+    else if (state.tab === "free") { hush(); state.quiet = true; }                       // 돌아왔을 때 멈추던 활의 끝소리가 새어 나오지 않게 한다
     else if (F.way === "play" && F.running && F.phase !== "pause") { F.pause(); state.quiet = true; }
     voice.mute(true);
   } else {
@@ -176,13 +186,13 @@ document.addEventListener("visibilitychange", () => {
 });
 /** 단축키나 표에서 온 음을 따라 하기의 답으로 받는다 */
 function answer(oct, digit, sharp, key) { const n = find(oct, digit, sharp), name = `${RANGE[oct]} ${SOL[digit - 1]}${sharp ? "♯" : ""}`; if (key) got(key, n, name); F.press(n, n?.name ?? name); }
-function tab(t) { if (state.tab === t) return; hush(); state.tab = t; $("got").classList.remove("key"); if (t === "free") { F.quit(); const n = state.note; state.oct = n.oct; state.sharp = n.sharp; $("got").textContent = HELLO[1]; $("say").textContent = HELLO[0]; } else F.quit(); paint(); }
+function tab(t) { if (state.tab === t) return; const from = state.tab; hush(); if (from === "song") song.close(); state.tab = t; $("got").classList.remove("key"); if (t === "free") { F.quit(); const n = state.note; state.oct = n.oct; state.sharp = n.sharp; $("got").textContent = HELLO[1]; $("say").textContent = HELLO[0]; } else F.quit(); if (t === "song") song.open(); else if (from === "song") look(); paint(); }
 const HELLO = ["숫자 단추를 누르면 그 음을 한 활 켭니다.", "점선은 선생님 확인 전의 시험 음입니다."];
 
 // ---- 단추와 단축키. 키는 글자가 아니라 자판의 자리(code)로 읽는다: Shift + 2가 @로 바뀌어도 2번으로 받는다
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.tab) tab(d.tab);
+  if (d.tab) tab(d.tab); else if (b.closest("#song")) song.click(b);
   // 음 고르기
   else if (d.d) press(state.oct, +d.d, state.sharp); else if (d.oct) { state.oct = +d.oct; paint(); } else if (b.id === "sharp") { state.sharp = !state.sharp; if (state.sharp) $("say").textContent = "반음은 선생님 확인 전의 시험 음이라 점선으로 표시합니다. 숫자를 누르세요."; paint(); }
   else if ("kind" in d) { if (!player) { if (d.kind) $("say").textContent = "3D를 불러온 뒤에 시김새를 고를 수 있습니다."; return; } if (b.getAttribute("aria-disabled") === "true") { $("say").textContent = `이 음에서는 줄을 더 누를 여유가 없어 ${d.kind}을 할 수 없습니다.`; return; } state.kind = d.kind; press(state.note.oct, state.note.digit, state.note.sharp); }
@@ -203,6 +213,7 @@ addEventListener("keydown", (e) => {
       if (idx >= 0 && group.length > 1) { e.preventDefault(); const step = e.code === "ArrowLeft" || e.code === "ArrowUp" ? -1 : 1, next = group[(idx + step + group.length) % group.length]; next.focus(); next.click(); return; }
     }
   }
+  if (state.tab === "song") { song.key(e); return; }
   const m = /^(?:Digit|Numpad)([0-7])$/.exec(e.code), mods = [e.ctrlKey && "Ctrl", e.shiftKey && "Shift", e.altKey && "Alt"].filter(Boolean), run = state.tab === "lesson" && F.running;
   if (m && m[1] === "0") { if (run && !mods.length) { e.preventDefault(); if (!e.repeat) $("again").click(); } }
   else if (m) {
@@ -220,4 +231,4 @@ addEventListener("keyup", (e) => { if (e.key === "Alt") e.preventDefault(); }); 
 
 $("scales").innerHTML = SCALES.map((s) => `<button data-scale="${s.id}">${mini(s)}<b>${s.name}</b><small>${s.about}<span> · ${s.ids.length}음</span></small></button>`).join("");
 buildMap(); paint(); poster(state.note); $("say").textContent = HELLO[0]; size(); new ResizeObserver(() => { size(); if (player && !userMoved) look(true); }).observe(box);
-if (renderer) load().then((p) => { player = p; const miss = N.filter((n) => n.state !== "out" && !p.notes.has(n.name)); if (miss.length) console.error("모델에 없는 음", miss.map((n) => n.name)); scene.add(p.object); glow = glows(p); if (state.note.name !== p.name) p.note(state.note.name, { now: true, bow: false }); state.seen = p.name; light(state.note.string); look(true); state.ready = true; $("still").hidden = true; $("wait").remove(); paint(); if (location.hostname === "127.0.0.1" || location.hostname === "localhost") window.__a = { THREE, player, state, F, press, N, cam, ctl, renderer, scene, look, draw, light }; requestAnimationFrame((t) => { last = t; frame(t); }); }).catch((e) => { console.error(e); fallback2d("3D를 불러오지 못해 그림으로 보여 줍니다"); });
+if (renderer) load().then((p) => { player = p; const miss = N.filter((n) => n.state !== "out" && !p.notes.has(n.name)); if (miss.length) console.error("모델에 없는 음", miss.map((n) => n.name)); scene.add(p.object); glow = glows(p); if (state.note.name !== p.name) p.note(state.note.name, { now: true, bow: false }); state.seen = p.name; light(state.note.string); look(true); state.ready = true; $("still").hidden = true; $("wait").remove(); paint(); if (location.hostname === "127.0.0.1" || location.hostname === "localhost") window.__a = { THREE, player, state, F, song, voice, press, N, cam, ctl, renderer, scene, look, draw, light }; requestAnimationFrame((t) => { last = t; frame(t); }); }).catch((e) => { console.error(e); fallback2d("3D를 불러오지 못해 그림으로 보여 줍니다"); });

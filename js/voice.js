@@ -5,12 +5,12 @@ const SRC = new URL("./aj_voice_worklet.js", import.meta.url).href;
 export class Voice {
   constructor() {
     this.on = false; this.c = null; this.m = null; this.node = null; this.p = null; this.simple = null; this.cfg = null;
-    this.last = [60, 0, 1, 0]; this.sent = [NaN, NaN, NaN, NaN]; this.susTimer = null; this.asleep = false; this.muted = false;
+    this.last = [60, 0, 1, 0]; this.sent = [NaN, NaN, NaN, NaN]; this.susTimer = null; this.asleep = false; this.muted = false; this.vol = 1;
     fetch(SRC).catch(() => {});                                                        // 처음 누른 음이 늦지 않게 미리 받아 둔다
   }
   build() {
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext; if (!AC) return;
-    const c = (this.c = new AC()), m = (this.m = c.createGain()); m.connect(c.destination);
+    const c = (this.c = new AC()), m = (this.m = c.createGain()); m.gain.value = this.vol; m.connect(c.destination);
     const plain = () => { this.node = null; this.simple ??= simpleVoice(c, m); this.sent.fill(NaN); this.send(); };
     if (!c.audioWorklet || typeof AudioWorkletNode !== "function") { plain(); return; }
     c.audioWorklet.addModule(SRC).then(() => {
@@ -22,7 +22,7 @@ export class Voice {
   wake() {
     if (!this.on) return; clearTimeout(this.susTimer); this.susTimer = null; if (!this.c) this.build(); const c = this.c; if (!c) return;
     if (this.asleep || c.state !== "running") { this.asleep = false; c.resume().catch(() => {}); }
-    if (this.muted) { this.muted = false; const t = c.currentTime; this.m.gain.cancelScheduledValues(t); this.m.gain.setTargetAtTime(1, t, 0.01); }
+    if (this.muted) { this.muted = false; const t = c.currentTime; this.m.gain.cancelScheduledValues(t); this.m.gain.setTargetAtTime(this.vol, t, 0.01); }
   }
   /** 곧바로 조용하게 한다. suspend: 꺼 두었거나 화면이 가려졌으면 소리 장치도 쉬게 한다 */
   mute(suspend = true) {
@@ -32,6 +32,15 @@ export class Voice {
       this.susTimer = null; if ((this.on && !globalThis.document?.hidden) || c.state !== "running") return;
       this.node?.port.postMessage({ reset: true }); this.asleep = true; c.suspend().catch(() => { this.asleep = false; });      // 다시 켤 때 앞 음의 여음이 새어 나오지 않게 지우고 쉰다
     }, 160);
+  }
+  /** 전체 크기(0~1). 따라 켜기에서 길잡이 소리를 작게 한다. 활의 세기(set의 gain)로 줄이면 음색과 음높이까지 달라지므로 여기서 줄인다 */
+  level(v) { this.vol = v; if (!this.m || this.muted) return; const t = this.c.currentTime; this.m.gain.cancelScheduledValues(t); this.m.gain.setTargetAtTime(v, t, 0.03); }
+  /** 소리를 낼 준비가 되었는지. 소리를 꺼 두었거나 소리 장치가 없으면 기다릴 것이 없으므로 참이다 */
+  get ready() { return !this.on || !this.c || (!!(this.node || this.simple) && this.c.state === "running"); }
+  /** 예비 박의 딱 소리를 after초 뒤에 낸다. 길잡이 소리의 크기(level)와 상관없다 */
+  click(after = 0, strong = false) {
+    const c = this.c; if (!this.on || !c || this.muted || c.state !== "running") return; const t = c.currentTime + Math.max(0, after), o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = strong ? 1800 : 1300; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.28, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.09);
   }
   toggle() { this.on = !this.on; if (this.on) { this.wake(); this.send(); } else this.mute(true); }
   /** midi: 음높이(소수 가능), gain: 활의 세기 0~1, dir: 활의 방향(+1 당김, −1 밂), key: 켜는 줄의 번호 1~8(모르면 0) */

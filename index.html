@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>아쟁 계이름 앱</title>
-<meta name="description" content="아쟁 운지법과 계이름을 배우는 모바일 웹앱의 앱 화면. 음 고르기: 숫자 단추나 Ctrl, Shift, Alt 단축키로 37음을 고르면 두 손의 3D가 그 음을 켜고 줄 지도, 깊이 자, 합성음이 함께 바뀐다. 음계 따라 하기: 여섯 음계를 한 음씩 켜 보이면 줄과 깊이로 된 판에서 같은 음을 누른다. 악기로 켜기, 틀린 음만 다시 하기가 있다. 흰 바탕에 파란 강조.">
+<meta name="description" content="아쟁 운지법과 계이름을 배우는 모바일 웹앱의 앱 화면. 음 고르기: 숫자 단추나 Ctrl, Shift, Alt 단축키로 37음을 고르면 두 손의 3D가 그 음을 켜고 줄 지도, 깊이 자, 합성음이 함께 바뀐다. 음계 따라 하기: 여섯 음계를 한 음씩 켜 보이면 줄과 깊이로 된 판에서 같은 음을 누른다. 악기로 켜기, 틀린 음만 다시 하기가 있다. 곡 연습: 짧은 곡 다섯 개를 듣기, 한 음씩, 어려운 곳, 따라 켜기의 네 걸음으로 익힌다. 흰 바탕에 파란 강조.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -133,20 +133,34 @@ body{background:#eef3fb}
 #howBtn{display:block;width:100%;margin-top:16px;min-height:46px;border:1px solid var(--line);border-radius:10px;background:#ffffff;color:#172033;font-weight:600;font-size:15px;line-height:1.3}
 #howBtn:hover{background:#e8efff}
 #how[hidden]{display:none}
+/* 곡 연습. style3.css 뒤에 덧붙인다 */
+#tabs{grid-template-columns:1fr 1.3fr 1fr}
+#song{display:none;gap:8px}.app[data-tab=song] #song{display:grid}.app[data-tab=song] #free,.app[data-tab=song] #guide,.app[data-tab=song] #got{display:none}
+#song button,#s-pick{font:inherit;color:#172033;background:#e8efff;border:0;border-radius:8px;min-height:46px;padding:0 6px;font-size:14.5px;font-weight:600;white-space:nowrap}#song button[aria-pressed=true],#song .go{background:#2858c7;color:#ffffff}#song button:disabled{opacity:.4;cursor:default}#song [hidden]{display:none}
+#s-top{display:grid;grid-template-columns:minmax(0,1fr) 46px auto 46px;gap:6px;align-items:center}#s-top b{min-width:3.4em;text-align:center;font-size:14.5px;font-variant-numeric:tabular-nums}#s-pick{width:100%;padding:0 10px}
+#s-strip{display:grid;gap:3px;height:66px}#s-strip>div{display:grid;grid-template-rows:14px 1fr 16px;justify-items:center;align-items:center;padding:4px 0;border-radius:6px;box-shadow:inset 0 0 0 1px #c9d6ee;line-height:1}#s-strip small{font-size:12px;color:#56627a}#s-strip em{font-style:normal;font-size:12.5px;color:#56627a}#s-strip>div>b{position:relative;font-size:17px;font-weight:600}
+#s-strip .press{background:#e8efff}#s-strip .bar{margin-left:5px;box-shadow:inset 0 0 0 1px #c9d6ee,-5px 0 0 -3px #172033}#s-strip .hard small::before{content:"▾";color:#b3241a;margin-right:1px}#s-strip .low::after,#s-strip .high::before{content:"";position:absolute;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}#s-strip .low::after{bottom:-6px}#s-strip .high::before{top:-6px}
+#s-strip>.done{opacity:.55}#s-strip>.now{background:#2858c7;color:#ffffff;opacity:1}#s-strip>.now :is(small,em){color:#ffffff}
+#s-strip.spots{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}#s-strip.spots button{white-space:normal;line-height:1.3}#s-strip.spots b,#s-strip.spots small{display:block}#s-strip.spots small{font-weight:400}#s-strip.spots [aria-pressed=true] small{color:#ffffff}
+#s-steps,#s-ctl{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}#s-info{font-size:13px;color:#56627a;line-height:1.4;max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#beat{position:absolute;inset:0;display:grid;place-content:center;font:600 96px/1 Hahmlet,"IBM Plex Sans KR",serif;color:#2858c7;text-shadow:0 0 12px #ffffff,0 0 4px #ffffff;pointer-events:none}#beat:empty{display:none}
+@media(max-width:860px) and (max-height:740px){#song{gap:6px}#s-strip{height:60px}#song button,#s-pick{min-height:44px}}
+@media(max-width:960px) and (max-height:500px) and (orientation:landscape){#song{gap:4px}#s-strip{height:56px}#song button,#s-pick{min-height:42px}#beat{font-size:72px}}
+@media(max-width:360px){#song button{font-size:13.5px;padding:0 3px}}
 </style>
 </head>
 <body>
 <section class="band" id="top"><div class="in hero">
-<header class="head"><h1>아쟁 계이름 앱</h1><p>'음 고르기'에서는 숫자 단추나 단축키로 고른 음을 두 손이 한 활 켭니다. '음계 따라 하기'에서는 화면이 한 음씩 켜 보이고, 같은 음을 따라 누릅니다.</p></header>
+<header class="head"><h1>아쟁 계이름 앱</h1><p>'음 고르기'에서는 숫자 단추나 단축키로 고른 음을 두 손이 한 활 켭니다. '음계 따라 하기'에서는 화면이 한 음씩 켜 보이고, 같은 음을 따라 누릅니다. '곡 연습'에서는 짧은 곡을 듣기, 한 음씩, 어려운 곳, 따라 켜기의 네 걸음으로 익힙니다.</p></header>
 
 <div class="app" id="app" data-tab="free" aria-label="앱 화면">
-<div id="tabs" role="group" aria-label="하는 일"><button data-tab="free" aria-pressed="true">음 고르기</button><button data-tab="lesson" aria-pressed="false">음계 따라 하기</button></div>
+<div id="tabs" role="group" aria-label="하는 일"><button data-tab="free" aria-pressed="true">음 고르기</button><button data-tab="lesson" aria-pressed="false">음계 따라 하기</button><button data-tab="song" aria-pressed="false">곡 연습</button></div>
 <div id="stage"><img id="still" alt="" hidden><canvas id="gl" tabindex="0" role="img" aria-label="아쟁을 켜는 두 손의 3D 화면. 끌어서 돌립니다"></canvas>
 <div id="views" role="group" aria-label="보는 자리"><button data-view="왼손">왼손</button><button data-view="연주자">내 눈</button><button data-view="두 손">두 손</button></div>
-<button id="sound" aria-pressed="true">소리 켬</button>
+<button id="sound" aria-pressed="true">소리 켬</button><b id="beat" aria-hidden="true"></b>
 <div id="wait"><span id="pct" role="status">손과 악기를 불러오는 중</span><i><span id="bar"></span></i></div></div>
 <div id="now"><div id="name"><b id="n-name"></b><span id="n-sub"></span></div><p id="n-miss"></p>
-<dl id="facts"><div><dt>줄</dt><dd id="f-str"></dd></div><div><dt>누르는 깊이</dt><dd id="f-dep"></dd></div><div><dt>활의 몸 쪽</dt><dd id="f-bow"></dd></div></dl></div>
+<dl id="facts"><div><dt>줄</dt><dd id="f-str"></dd></div><div><dt>누르는 깊이</dt><dd id="f-dep"></dd></div><div><dt id="f-bow-t">활의 몸 쪽</dt><dd id="f-bow"></dd></div></dl></div>
 <div id="guide"><figure><svg id="map" viewBox="0 0 232 136" role="img" aria-label="위에서 본 여덟 줄의 지도"></svg><figcaption><span class="k dot"></span>누르는 자리 <span class="k peg"></span>안족 <span class="k bow"></span>활 <span class="k"></span>아래가 몸 쪽</figcaption></figure>
 <figure><svg id="gauge" viewBox="0 0 132 136" role="img" aria-label="누르는 깊이 자"></svg><figcaption id="g-cap"></figcaption></figure></div>
 <p id="say" aria-live="polite"></p>
@@ -157,6 +171,11 @@ body{background:#eef3fb}
 <div id="run"><div id="board" role="group"></div>
 <div id="ctl"><button id="again">다시 듣기</button><p><span id="p-name"></span><b id="p-num"></b></p><button id="quit">그만하기</button></div>
 <div id="after"><button id="a-turn" data-after="turn">내려오기</button><button data-after="redo">다시 하기</button><button id="a-miss" data-after="miss">틀린 음만</button><button id="a-list">다른 음계</button></div></div>
+<div id="song"><div id="s-top"><select id="s-pick" aria-label="곡 고르기"></select><button id="s-prev" aria-label="앞 줄">‹</button><b id="s-line"></b><button id="s-next" aria-label="다음 줄">›</button></div>
+<div id="s-strip"></div>
+<div id="s-steps" role="group" aria-label="연습 걸음"><button data-step="0">듣기</button><button data-step="1">한 음씩</button><button data-step="2">어려운 곳</button><button data-step="3">따라 켜기</button></div>
+<div id="s-ctl" role="group" aria-label="곡 연습 조작"><button id="s-back">이전 음</button><button id="s-go" class="go">듣기</button><button id="s-again">다시 켜기</button><button id="s-speed">70%</button><button id="s-loop" aria-pressed="false">줄 반복</button><button id="s-count" aria-pressed="true">예비 박</button></div>
+<p id="s-info"></p></div>
 <p id="got">점선은 선생님 확인 전의 시험 음입니다.</p></div>
 </div>
 
@@ -167,7 +186,8 @@ body{background:#eef3fb}
 <li><strong>막히면 알려 줍니다.</strong>5초 동안 누르지 않으면 찾는 칸의 테두리가 빛납니다. 다른 음을 누르면 몇 번 줄로 가야 하는지, 더 깊이 눌러야 하는지를 글로 알려 줍니다.</li>
 <li><strong>익숙해지면 먼저 누릅니다.</strong>들려주기 전에 다음 음을 누르면 기다리지 않고 넘어갑니다. 끝나면 한 번에 누른 음의 수를 보여 주고, 틀린 음만 다시 할 수 있습니다.</li>
 <li><strong>악기를 들고 있을 때는 '악기로 켜기'를 고릅니다.</strong>두 손이 악기에 있으면 화면을 누를 수 없습니다. 그래서 한 음을 들려준 뒤 3초 동안 켤 시간을 두고 저절로 넘어갑니다.</li>
-</ol></div><button id="howBtn" type="button" aria-expanded="false" aria-controls="how">음계 따라 하기 방법 보기</button></div>
+</ol></div><button id="howBtn" type="button" aria-expanded="false" aria-controls="how">음계 따라 하기 방법 보기</button>
+<p class="soft small after">곡 연습은 마이크를 쓰지 않으므로 연주가 맞았는지는 확인하지 않습니다. 곡의 조, 활 방향, 안내 글은 아쟁 선생님의 확인을 받기 전입니다. 가사는 싣지 않았습니다.</p></div>
 </div></section>
 
 <footer class="band line small soft"><div class="in"><p>악기와 주법: <a href="https://apis.gugak.go.kr/site/inc/file/fileDownloadLog?dirname=%2Fboard%2F19&amp;filename=07_Chapter7_Ajaeng_kor.pdf&amp;type=F&amp;sistype=D&amp;boardseq=19697&amp;boardid=8467" target="_blank" rel="noopener noreferrer">국립국악원 『창작을 위한 국악기 이해와 활용』 7장 아쟁</a> 271~278쪽과 295쪽. 손과 아래팔의 모양: Meta MHR(Apache-2.0). 손금의 자리: Microsoft Rocketbox(MIT). 화면: three.js(MIT). 전문은 <a href="LICENSES.txt">라이선스 파일</a>에 있습니다.</p></div></footer>
