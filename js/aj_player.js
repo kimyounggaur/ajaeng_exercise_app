@@ -20,7 +20,7 @@ export async function loadAjaeng(src, { loader = new GLTFLoader(), soft = true, 
   return new AjaengPlayer(typeof src === 'string' ? await loader.loadAsync(src) : await loader.parseAsync(src, ''), { soft, shadow, tilt });
 }
 
-const LO = 0.105, HI = 0.275, CROSS = 0.26, TOP = 7.5, LONG = 3.6, REST = 0.55, ONE = new Vector3(1, 1, 1);      // 활을 쓰는 범위(m), 활이 옆줄로 기우는 시간(초), 가장 많이 올리는 반음 수, 시김새 한 번과 쉬는 시간(초)
+const LO = 0.105, HI = 0.275, CROSS = 0.26, TOP = 7.5, LONG = 3.6, REST = 0.55, ACC = 1.6, BACK = 0.4, FULL = 0.06, ONE = new Vector3(1, 1, 1);      // 활을 쓰는 범위(m), 활이 옆줄로 기우는 시간(초), 가장 많이 올리는 반음 수, 시김새 한 번과 쉬는 시간(초), 활이 빨라지고 느려지는 정도(m/s²), 곡의 첫 음 앞에서 활을 되가져오는 빠르기(m/s), 소리가 약해지지 않게 음 1초에 남겨 두는 활의 길이(m)
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), smooth = (t, a = 0, b = 1) => { const u = clamp((t - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 const sharp = (s) => (typeof s === 'string' ? s.replace('#', '♯') : s);      // '도#4'로 적어도 '도♯4'로 읽는다
 const PARTS = { 왼손: /^LeftHand_/, 오른손: /^RightHand_/, 활: /^Bow$/, 악기: /^(Body|Bridges|String_\d)$/, 안족: /^(Bridges|AnjokCord)$/, 줄: /^String_\d$/ };
@@ -47,9 +47,12 @@ export class AjaengPlayer {
   /** 그 음으로 손을 옮기고 활을 긋는다. ornament: '농현' '추성' '퇴성', width: 농현의 폭(반음 수), rate: 1초에 떠는 횟수, bow: false면 활을 긋지 않고 자세만 잡는다, now: true면 옮기는 모습 없이 바로 바뀐다 */
   note(name, { ornament = '', width = 3, rate = 4, bow = true, now = false } = {}) { this.list = null; this.state.drawing = bow; this.#dirty = true; this.#go(sharp(name), { ornament, width, rate, now, long: LONG }); return this; }
   /** 여러 음을 이어 켠다. list에는 '도4'나 { note: '도4', beats: 2, ornament: '농현' }을 넣고, 쉼표는 '쉼'이나 { rest: true, beats: 1 }로 적는다. beat: 한 박의 길이(초). onNote(이름, 몇째)는 음이 나는 순간에 부른다 */
-  sequence(list, { beat = 1, onNote, onEnd, soon = false } = {}) {
+  // 곡: 모든 음에 bow(1 당김, -1 밂)를 적으면 그 방향대로만 긋는다. lead: 첫 음 앞에 두는 시간(초, 예비 박). 이때 손과 활은 첫 음의 자리로 먼저 간다
+  sequence(list, { beat = 1, onNote, onEnd, soon = false, lead = 0 } = {}) {
     let t = 0; const L = list.map((x) => { const o = typeof x === 'string' ? (x === '쉼' ? { rest: true } : { note: sharp(x) }) : { ...x, note: sharp(x.note) }; if (!o.rest && !this.notes.has(o.note)) throw new Error('없는 음: ' + o.note); const long = (o.beats ?? 1) * beat, r = { ...o, at: t, long }; t += long; return r; });
     const wasHere = soon && !L[0]?.rest && this.state.name === L[0]?.note && !this.state.move;
+    const a0 = L[0], song = !!L.length && L.every((x) => x.rest || x.bow);
+    if (song) { this.state.next = null; this.list = { L, i: -1, called: -1, turned: -1, end: t, t: 0, onNote, onEnd, song }; this.list.t = -Math.max(lead, a0.rest ? 0.2 : this.#early(a0)); this.#dirty = true; return this; }
     this.state.move = null; this.state.cross = null; this.state.next = null;
     this.list = { L, i: -1, called: -1, end: t, t: 0, onNote, onEnd }; const a = L.find((x) => !x.rest); this.list.t = wasHere ? -0.08 : a && a === L[0] ? -Math.max(0.35, this.#plan(a).sound + 0.05) : -0.2; this.#dirty = true; return this;
   }
@@ -59,6 +62,10 @@ export class AjaengPlayer {
   stop() { this.list = null; this.state.drawing = false; this.state.next = null; this.#dirty = true; return this; }
   /** 그 음에서 할 수 있는 시김새인지. 줄을 더 누를 여유가 없는 음에서는 추성을 할 수 없다 */
   can(name, ornament) { const n = this.notes.get(sharp(name)); return !!n && (ornament !== '추성' || n.semis + 2 <= TOP); }
+  /** 이어 켜기에서 지금 몇 초인지. 첫 음이 나는 때가 0이고 그 앞은 음수다. 이어 켜는 중이 아니면 null */
+  get time() { return this.list ? this.list.t : null; }
+  /** 활이 지금 음의 줄이나 바로 앞 음의 줄에 닿아 있는지. 줄을 건너가며 사이의 줄을 스칠 때는 거짓이다 */
+  get sounding() { return this.contact === this.notes.get(this.state.name).string || this.contact === this.state.last; }
   /** 지금 음의 이름 */
   get name() { return this.state.name; }
   get busy() { return !!(this.list || this.state.move || this.state.cross || this.state.drawing || Math.abs(this.state.v) > 1e-4); }
@@ -68,9 +75,10 @@ export class AjaengPlayer {
   show(part, on = true) { const re = PARTS[part]; if (!re) throw new Error('없는 부위: ' + part); this.object.traverse((o) => { if (re.test(o.name)) o.visible = on; }); return this; }
   /** 손끝을 가까이 볼 때 앞을 가리는 다른 줄과 안족을 숨긴다. false면 모두 다시 보인다 */
   solo(on = true) { const k = this.notes.get(this.state.name).string; this.strings.forEach((s, i) => (s.visible = !on || i === k - 1)); this.get('Bridges').visible = this.get('AnjokCord').visible = !on; return this; }
-  /** 화면에 맞는 카메라 자리. view: '전체' '두 손' '왼손' '손끝' '활' '연주자'. 돌려준 position과 target을 카메라와 OrbitControls에 넣는다 */
-  view(view, camera) {
+  /** 화면에 맞는 카메라 자리. view: '전체' '두 손' '왼손' '손끝' '활' '연주자'. 돌려준 position과 target을 카메라와 OrbitControls에 넣는다. names: '왼손'에서 이 음들의 줄이 모두 보이게 넓게 잡는다(곡 연습) */
+  view(view, camera, names) {
     const n = this.notes.get(this.state.name), p = this.motion.L[n.string - 1].p, m = this.get('Ajaeng8'), P = (x, y, z) => m.localToWorld(new Vector3(x, y, z)), at = (dy, dz) => P(p[0], p[1] - n.depth_mm / 1000 + dy, p[2] + dz), hold = () => this.bones.bow.getWorldPosition(new Vector3()).add(new Vector3(0.004, 0.01, 0.012)), side = { 2: [0, 0.3, -1], 8: [0.4, 0.3, -0.87] }[n.string]; this.object.updateWorldMatrix(true, true);
+    if (names && view === '왼손') { const q = names.map((x) => this.motion.L[this.notes.get(sharp(x)).string - 1].p), mid = (i) => (Math.min(...q.map((v) => v[i])) + Math.max(...q.map((v) => v[i]))) / 2, wide = Math.max(...q.map((v) => v[0])) - Math.min(...q.map((v) => v[0])), target = P(mid(0), mid(1) + 0.04, mid(2) + 0.012), d = Math.max((0.25 + wide) / camera.aspect, 0.165 + 0.35 * wide) / 2 / Math.tan((camera.fov * Math.PI) / 360); return { target, position: target.clone().addScaledVector(new Vector3(0.32, 0.36, -1.15).transformDirection(this.object.matrixWorld), d) }; }
     const V = { 전체: () => [P(-0.52, -0.005, 0), [-0.24, 0.3, -0.93], 1.42, 0.7], '두 손': () => [P(-0.395, 0.05, 0.05), [-0.3, 0.5, -1.75], 1.14, 0.5], 왼손: () => [at(0.05, 0.012), side ?? [0.32, 0.36, -1.15], 0.25, 0.165], 손끝: () => [at(0.011, 0.006), [0.56, 0.21, -0.8], 0.078, 0.056], 활: () => [hold(), [-1, 0.25, -0.35], 0.25, 0.14], 연주자: () => [P(-0.385, 0.02, 0.06), [-0.03, 1.12, 0.24], 1.14, 0.56] }[view]; if (!V) throw new Error('없는 화면: ' + view);
     const [target, dir, w, h] = V(), d = Math.max(w / camera.aspect, h) / 2 / Math.tan((camera.fov * Math.PI) / 360); return { target, position: target.clone().addScaledVector(new Vector3(...dir).transformDirection(this.object.matrixWorld), d) };
   }
@@ -94,11 +102,11 @@ export class AjaengPlayer {
     }
     const n = this.notes.get(s.name); if (!s.move) { if (s.ornament) { s.t += s.drawing ? dt : 0; if (!this.list) s.t %= LONG + REST; s.h = M.depth(s.k, n.semis + this.#bend(n.semis, s)); } else { s.t += dt; s.h = this.#baseDepth.get(s.name); } }
     // 활: 음마다 방향을 바꾸고, 끝에 닿으면 되돌아온다
-    if (s.cross) { const c = s.cross; c.t += dt * s.speed; const u = smooth((c.t - c.from) / CROSS); s.angle = c.a + (c.b - c.a) * u; s.S += c.shift * (u - c.done); c.done = u; if (u >= 1) s.cross = null; }
-    const d = s.S - M.R.arc[n.string - 1], once = s.ornament && !this.list, quiet = this.list && (this.list.t < 0 || this.list.L[this.list.i]?.rest);
+    if (s.cross) { const c = s.cross; c.t += dt * s.speed; const u = smooth((c.t - c.from) / (c.len ?? CROSS)); s.angle = c.a + (c.b - c.a) * u; s.S += c.shift * (u - c.done); c.done = u; if (u >= 1) s.cross = null; }
+    const d = s.S - M.R.arc[n.string - 1], once = s.ornament && !this.list, quiet = this.list && (this.list.t < 0 || this.list.L[this.list.song ? this.list.turned : this.list.i]?.rest);
     if (once && !s.move && s.t < s.was) { const up = HI - d > d - LO; s.dir = up ? 1 : -1; s.room = Math.max(0.02, up ? HI - d : d - LO); } s.was = s.move ? 99 : s.t;                 // 시김새는 활 한 번에 담는다
-    if (!s.cross) { if (d > HI - 0.004) s.dir = -1; if (d < LO + 0.004) s.dir = 1; }
-    const V = !s.drawing || quiet ? 0 : this.list ? s.pace : once ? Math.min(0.06, s.room / (LONG + 0.15)) : 0.075; s.v += clamp(V * s.dir - s.v, -1.6 * dt, 1.6 * dt); s.S += s.v * dt;
+    const end = !s.cross && (d > HI - 0.004 ? 1 : d < LO + 0.004 ? -1 : 0), song = !!this.list?.song; if (end && !song) s.dir = -end;
+    const V = !s.drawing || quiet || (song && end === s.dir) ? 0 : this.list ? s.pace : once ? Math.min(0.06, s.room / (LONG + 0.15)) : 0.075; s.v += clamp(V * s.dir - s.v, -ACC * dt, ACC * dt); s.S += s.v * dt;
     // 지금 나는 음: 활이 닿은 줄의 높이에, 그 줄이 눌린 만큼을 더한다
     const j = (this.contact = M.contact(s.angle) + 1); this.midi = this.open[j - 1] + (j === s.k ? M.semis(j, s.h) : 0); this.hz = 440 * 2 ** ((this.midi - 69) / 12); this.gain = clamp(Math.abs(s.v) / 0.05, 0, 1) * (s.move && s.mute ? 0 : 1) * (once && s.t > LONG ? 0 : 1); return e;
   }
@@ -112,19 +120,41 @@ export class AjaengPlayer {
   #go(name, o) {
     const s = this.state, n = this.notes.get(name); if (!n) throw new Error('없는 음: ' + name); const x = { note: name, ornament: o.ornament && this.can(name, o.ornament) ? o.ornament : '', width: o.width ?? 3, rate: o.rate ?? 4, long: o.long };
     if (o.now) { Object.assign(s, { name, ornament: x.ornament, width: x.width, rate: x.rate, long: x.long, k: n.string, h: this.motion.depth(n.string, this.#first(n.semis, x)), angle: this.motion.R.tilt[n.string - 1], S: s.S - this.motion.R.arc[this.notes.get(s.name).string - 1] + this.motion.R.arc[n.string - 1], v: s.drawing ? s.v : 0, move: null, cross: null, next: null, t: 0, was: 99 }); this.#dirty = true; this.tick(0); return; }
-    if (s.move) { s.next = [name, o]; return; } const p = this.#plan(x), a = this.motion.R.arc[n.string - 1]; Object.assign(s, { name, ornament: x.ornament, width: x.width, rate: x.rate, long: x.long, move: p.m, mt: -p.wait, mute: p.mute, speed: o.speed || 1, t: 0 });
+    if (s.move) { s.next = [name, o]; return; } const p = this.#plan(x), a = this.motion.R.arc[n.string - 1]; s.last = this.notes.get(s.name).string; Object.assign(s, { name, ornament: x.ornament, width: x.width, rate: x.rate, long: x.long, move: p.m, mt: -p.wait, mute: p.mute, speed: o.speed || 1, t: 0 });
     if (p.m.k1 !== n.string) { const S1 = clamp(s.S, LO + a, HI + a); s.cross = { t: 0, from: p.cross, a: s.angle, b: this.motion.R.tilt[n.string - 1], shift: S1 - s.S, done: 0 }; }
+    if (o.bow) { this.#carry(o, p, a); return; }      // 곡: 방향과 빠르기는 #turn이 정한다
     // 활의 방향과 빠르기: 번갈아 긋되, 남은 활이 모자라면 넉넉한 쪽으로 긋는다
     s.dir = -s.dir; const d = clamp(s.S + (s.cross?.shift || 0) - a, LO, HI), room = (q) => (q > 0 ? HI - d : d - LO), want = Math.min(0.3, 0.155 / x.long) * x.long; if (room(s.dir) < want * 0.5 && room(-s.dir) > room(s.dir)) s.dir = -s.dir; s.pace = clamp(Math.min(want, room(s.dir) - 0.006) / x.long, 0.03, 0.3);      // 활의 끝에서 4mm를 남기고 되돌아오므로, 음이 끝나기 전에 되돌지 않게 그만큼 덜 긋는다
   }
   #follow(dt) {
-    const q = this.list, s = this.state; q.t += dt; const x = q.L[q.i + 1];
-    if (x) {
+    const q = this.list, s = this.state; q.t += dt; const x = q.L[q.i + 1]; if (q.song) this.#turn(q);
+    if (x && q.song && q.i < 0 && !x.rest) { if (!s.move) { q.i++; s.drawing = true; this.#go(x.note, { ...x, first: true }); } }      // 곡의 첫 음: 예비 박 동안 자리를 먼저 잡는다
+    else if (x) {
       if (x.rest) { if (q.t >= x.at) q.i++; }
       else if (!s.move) { const p = this.#plan(x), had = q.i >= 0 ? q.L[q.i].long : 9, speed = Math.max(1, p.sound / (0.7 * had)); if (q.t >= x.at - p.sound / speed) { q.i++; s.drawing = true; this.#go(x.note, { ...x, speed }); } }      // 음이 나야 할 때보다 그만큼 먼저 움직인다
     }
     while (q.called < q.i && q.t >= q.L[q.called + 1].at) { q.called++; const y = q.L[q.called]; if (!y.rest) q.onNote?.(y.note, q.called); if (this.list !== q) return; }
     if (q.t >= q.end && q.called === q.L.length - 1) { this.list = null; s.drawing = false; s.ornament = ''; q.onEnd?.(); }
+  }
+  // 곡의 활: 음이 바뀌는 바로 그때 활의 빠르기가 0이 되도록 조금 먼저 늦추고, 적힌 방향으로 긋기 시작한다. 손이 먼저 움직여도 활은 앞 음을 끝까지 켠다
+  #turn(q) {
+    const s = this.state, y = q.L[q.turned + 1]; if (!y || q.t < y.at - Math.abs(s.v) / ACC) return; q.turned++; if (y.rest) return;
+    const d = clamp(s.S + (s.cross ? s.cross.shift * (1 - s.cross.done) : 0) - this.motion.R.arc[this.notes.get(y.note).string - 1], LO, HI), room = (y.bow > 0 ? HI - d : d - LO) - 0.006;
+    // 짧은 음 다음에 긴 음이 오면(미:1.5 레:0.5 레:2) 짧은 음에서 활을 조금밖에 못 되돌린다. 그만큼 지금 음에서 활을 남겨 둔다
+    const z = q.L[q.turned + 1], w = q.L[q.turned + 2], keep = z && w && !z.rest && !w.rest ? Math.max(0, Math.min(0.155, FULL * w.long) - Math.min(0.155, 0.3 * z.long, 0.4 * z.long ** 2)) : 0;
+    s.dir = y.bow; s.pace = clamp(Math.min(0.155, 0.3 * y.long, Math.max(room - keep, Math.min(room, FULL * y.long))) / y.long, 0.02, 0.3);
+  }
+  // 곡에서 활이 줄을 건너가는 동안의 자리. 첫 음 앞에서는 그 방향의 처음 자리로 되가져오고, 그 뒤로는 다음에 그을 쪽에 활이 더 남는 자리로 옮긴다
+  #carry(o, p, a) {
+    const s = this.state, b = this.motion.R.tilt[this.notes.get(s.name).string - 1], from = p.cross ?? 0; let S1, len = CROSS;
+    if (o.first) { S1 = (o.bow > 0 ? LO + 0.006 : HI - 0.006) + a; len = Math.max(CROSS, Math.abs(S1 - s.S) / BACK); }
+    else { if (p.m.k1 === p.m.k2) return; const left = Math.max(0, o.at - this.list.t), go = s.v * left - (s.v * Math.abs(s.v)) / (2 * ACC), e = s.S + go, d0 = e - a, d1 = e - this.motion.R.arc[p.m.k1 - 1]; S1 = clamp(o.bow > 0 ? Math.min(d0, d1) : Math.max(d0, d1), LO, HI) + a - go; }
+    s.cross = { t: 0, from, a: s.angle, b, shift: S1 - s.S, done: 0, len };
+  }
+  // 곡의 첫 음 앞에 두어야 하는 시간: 하던 움직임을 마치고, 손을 옮기고, 활을 되가져오는 데 드는 시간
+  #early(a) {
+    const s = this.state, M = this.motion, n = this.notes.get(a.note), w = s.move, m = M.change(w ? w.k2 : s.k, w ? w.h2 : s.h, n.string, M.depth(n.string, n.semis)), p = M.plan(m), S1 = (a.bow > 0 ? LO + 0.006 : HI - 0.006) + M.R.arc[n.string - 1];
+    return Math.max(0.35, (w ? (w.D - s.mt) / s.speed : 0) + Math.max(m.D + p.wait, (p.cross ?? 0) + Math.max(CROSS, (Math.abs(S1 - s.S) + 0.02) / BACK)) + 0.05);
   }
   // ---- 계산한 값을 뼈에 옮긴다. 손목 관절이 정한 자리에 오도록 손 묶음을 놓는다
   #place(node, hand, fore, t, q) { B4.compose(t, q, ONE).premultiply(fore).invert(); hand.multiply(B4).decompose(node.position, node.quaternion, V2); }
